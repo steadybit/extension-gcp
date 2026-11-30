@@ -1,5 +1,19 @@
 # Changelog
 
+## v1.0.50
+
+- chore(deps): bump cloud.google.com/go/pubsub/v2 from 2.8.1 to 2.9.0
+- chore(deps): bump cloud.google.com/go/run from 1.24.1 to 1.25.0
+- chore(deps): bump cloud.google.com/go/spanner from 1.96.1 to 1.96.2
+- chore(deps): bump github.com/KimMachineGun/automemlimit
+- chore(deps): bump google.golang.org/api from 0.311.0 to 0.315.0
+- chore(deps): bump google.golang.org/api from 0.315.0 to 0.316.0
+- chore(deps): bump the steadybit group with 2 updates
+- chore: remove invalid artifacthub.io/images annotation
+- ci: CLA check with a GitHub App token (#452)
+- ci: restart test environments without the deployer token (#455)
+- ci: stop passing unused secrets to the shared workflow (#454)
+
 ## v1.0.49
 
 - chore(deps): bump cloud.google.com/go/compute from 1.74.1 to 1.75.0
