@@ -283,13 +283,20 @@ func restoreNat(ctx context.Context, provider func(ctx context.Context, projectI
 	if !replaced {
 		router.Nats = append(router.Nats, original)
 	}
-	_, err = client.Patch(ctx, &computepb.PatchRouterRequest{
+	op, err := client.Patch(ctx, &computepb.PatchRouterRequest{
 		Project:        state.ProjectID,
 		Region:         state.Region,
 		Router:         state.RouterName,
 		RouterResource: router,
 	})
-	return err
+	if err != nil {
+		return err
+	}
+	// Wait for the patch to complete, so Stop neither reports "restored" too early nor misses an async failure.
+	if err := op.Wait(ctx); err != nil {
+		return fmt.Errorf("wait for router %s in project %s, region %s to be patched: %w", state.RouterName, state.ProjectID, state.Region, err)
+	}
+	return nil
 }
 
 func mustHave(attrs map[string][]string, key string) string {
