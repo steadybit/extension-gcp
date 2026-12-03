@@ -95,3 +95,22 @@ func TestForEveryConfiguredGcpAccess_IsolatesErrorsPerProject(t *testing.T) {
 	require.Len(t, targets, 1)
 	assert.Equal(t, "vm-proj-b", targets[0].Id)
 }
+
+func TestForEveryConfiguredGcpAccess_ReportsErrorWhenEveryProjectFails(t *testing.T) {
+	t.Cleanup(func() {
+		SetProjectsForTest(nil)
+		config.Config.WorkerThreads = 0
+	})
+	SetProjectsForTest(map[string]GcpAccess{
+		"proj-a": {ProjectID: "proj-a"},
+	})
+	config.Config.WorkerThreads = 1
+
+	targets, err := ForEveryConfiguredGcpAccess(func(access *GcpAccess, _ context.Context) ([]discovery_kit_api.Target, error) {
+		return nil, errors.New("simulated API disabled")
+	}, context.Background(), "test")
+
+	require.ErrorContains(t, err, "failed to collect test in all configured GCP projects")
+	require.ErrorContains(t, err, "project proj-a: simulated API disabled")
+	assert.Nil(t, targets)
+}

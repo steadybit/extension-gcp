@@ -6,6 +6,7 @@ package utils
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/rs/zerolog/log"
@@ -98,6 +99,7 @@ func ForEveryConfiguredGcpAccess(
 
 	accessChan := make(chan GcpAccess, count)
 	resultsChan := make(chan []discovery_kit_api.Target, count)
+	errorsChan := make(chan error, count)
 
 	for w := 1; w <= workers; w++ {
 		go func(worker int) {
@@ -106,6 +108,9 @@ func ForEveryConfiguredGcpAccess(
 				targets, err := supplier(&access, ctx)
 				if err != nil {
 					log.Err(err).Str("project", access.ProjectID).Msgf("Failed to collect %s", discovery)
+					errorsChan <- fmt.Errorf("project %s: %w", access.ProjectID, err)
+				} else {
+					errorsChan <- nil
 				}
 				resultsChan <- targets
 			}
@@ -118,10 +123,19 @@ func ForEveryConfiguredGcpAccess(
 	close(accessChan)
 
 	result := make([]discovery_kit_api.Target, 0)
+	var errs []error
 	for range count {
 		if targets := <-resultsChan; targets != nil {
 			result = append(result, targets...)
 		}
+		if err := <-errorsChan; err != nil {
+			errs = append(errs, err)
+		}
+	}
+	// Only fail when no project could be discovered: returning an error for a partial failure would drop the
+	// targets of the healthy projects, while an empty result with a nil error would wipe all targets silently.
+	if len(errs) == count {
+		return nil, fmt.Errorf("failed to collect %s in all configured GCP projects: %w", discovery, errors.Join(errs...))
 	}
 	return result, nil
 }
