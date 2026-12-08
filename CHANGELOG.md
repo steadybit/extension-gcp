@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- fix: discovery reports an error when every project fails; stopping the Cloud NAT attack waits until the original configuration is restored
+
 ## v1.0.50
 
 - chore(deps): bump cloud.google.com/go/pubsub/v2 from 2.8.1 to 2.9.0
