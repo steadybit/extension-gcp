@@ -1,7 +1,15 @@
 # Changelog
 
-## Unreleased
+## v1.0.51
 
+- chore(deps): bump extension-kit to v1.13.1 and discovery-kit SDK to v1.5.1
+- chore(deps): bump google.golang.org/api from 0.316.0 to 0.317.0
+- chore(deps): update action_kit_sdk to v1.4.3 and discovery_kit_sdk to v1.5.2
+- chore(deps): update discovery_kit_sdk to v1.5.3
+- chore(deps): update discovery_kit_sdk to v1.6.0
+- chore: report a discovery error when every GCP project fails
+- chore: stop passing the unused token to ghcr-cleanup (#464)
+- chore: wait for the Cloud NAT restore to complete in Stop
 - fix: discovery reports an error when every project fails; stopping the Cloud NAT attack waits until the original configuration is restored
 
 ## v1.0.50
