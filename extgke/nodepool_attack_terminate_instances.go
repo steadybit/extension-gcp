@@ -132,11 +132,14 @@ func (a *nodePoolTerminateInstancesAttack) Prepare(ctx context.Context, state *N
 	}
 	pct := extutil.ToInt(request.Config["percentage"])
 	if pct < 1 || pct > 100 {
-		return nil, extension_kit.ToError("percentage must be between 1 and 100.", nil)
+		return nil, extension_kit.ToError("Percentage must be between 1 and 100", nil)
 	}
 	confirmHigh := extutil.ToBool(request.Config["confirmHighImpact"])
 	if pct > 50 && !confirmHigh {
-		return nil, extension_kit.ToError("Percentages above 50% require the 'Allow percentages above 50%' flag — half the node pool will be recreated at once.", nil)
+		return nil, extension_kit.ExtensionError{
+			Title:  "Percentages above 50% require the 'Allow percentages above 50%' flag",
+			Detail: extutil.Ptr("Half the node pool will be recreated at once."),
+		}
 	}
 	state.Percentage = pct
 
@@ -242,7 +245,7 @@ func (a *nodePoolTerminateInstancesAttack) Prepare(ctx context.Context, state *N
 
 func (a *nodePoolTerminateInstancesAttack) Start(ctx context.Context, state *NodePoolTerminateInstancesState) (*action_kit_api.StartResult, error) {
 	if len(state.InstancesByMig) == 0 {
-		return nil, extension_kit.ToError("No instances selected for recreation.", nil)
+		return nil, extension_kit.ToError("No instances selected for recreation", nil)
 	}
 	client, closer, err := a.migClientProvider(ctx, state.ProjectID)
 	if err != nil {

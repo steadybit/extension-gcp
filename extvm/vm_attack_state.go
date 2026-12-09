@@ -112,22 +112,22 @@ func (e *virtualMachineStateAction) Describe() action_kit_api.ActionDescription 
 func (e *virtualMachineStateAction) Prepare(_ context.Context, state *VirtualMachineStateChangeState, request action_kit_api.PrepareActionRequestBody) (*action_kit_api.PrepareResult, error) {
 	vmName := request.Target.Attributes["gcp-vm.name"]
 	if len(vmName) == 0 {
-		return nil, extension_kit.ToError("Target is missing the 'gcp-vm.name' attribute.", nil)
+		return nil, extension_kit.ToError("Target is missing the 'gcp-vm.name' attribute", nil)
 	}
 
 	zone := request.Target.Attributes["gcp.zone"]
 	if len(zone) == 0 {
-		return nil, extension_kit.ToError("Target is missing the 'gcp.zone' attribute.", nil)
+		return nil, extension_kit.ToError("Target is missing the 'gcp.zone' attribute", nil)
 	}
 
 	projectId := request.Target.Attributes["gcp.project.id"]
 	if len(projectId) == 0 {
-		return nil, extension_kit.ToError("Target is missing the 'gcp.project.id' attribute.", nil)
+		return nil, extension_kit.ToError("Target is missing the 'gcp.project.id' attribute", nil)
 	}
 
 	action := request.Config["action"]
 	if action == nil {
-		return nil, extension_kit.ToError("Missing attack action parameter.", nil)
+		return nil, extension_kit.ToError("Missing attack action parameter", nil)
 	}
 
 	state.Zone = zone[0]

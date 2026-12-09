@@ -50,11 +50,11 @@ func TestNodePoolTerminate_Prepare_PercentageOutOfRange(t *testing.T) {
 
 	_, err := a.Prepare(context.Background(), &state, gkePrepareReq(validNodePoolAttrs, map[string]interface{}{"percentage": 0}))
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "percentage")
+	assert.Contains(t, err.Error(), "Percentage must be between 1 and 100")
 
 	_, err = a.Prepare(context.Background(), &state, gkePrepareReq(validNodePoolAttrs, map[string]interface{}{"percentage": 101}))
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "percentage")
+	assert.Contains(t, err.Error(), "Percentage must be between 1 and 100")
 }
 
 func TestNodePoolTerminate_Prepare_HighImpactGate(t *testing.T) {

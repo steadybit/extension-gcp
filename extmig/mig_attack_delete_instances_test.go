@@ -50,12 +50,12 @@ func TestMigDelete_Prepare_PercentageOutOfRange(t *testing.T) {
 	// 0% invalid
 	_, err := a.Prepare(context.Background(), &state, migPrepareReq(validMigTargetAttrs, map[string]interface{}{"percentage": 0}))
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "percentage")
+	assert.Contains(t, err.Error(), "Percentage must be between 1 and 100")
 
 	// 101% invalid
 	_, err = a.Prepare(context.Background(), &state, migPrepareReq(validMigTargetAttrs, map[string]interface{}{"percentage": 101}))
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "percentage")
+	assert.Contains(t, err.Error(), "Percentage must be between 1 and 100")
 }
 
 func TestMigDelete_Prepare_HighImpactGate(t *testing.T) {
