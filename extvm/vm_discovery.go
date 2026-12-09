@@ -58,10 +58,10 @@ func (d *vmDiscovery) DescribeTarget() discovery_kit_api.TargetDescription {
 		Icon:    new(targetIcon),
 
 		// Labels used in the UI
-		Label: discovery_kit_api.PluralLabel{One: "Google Cloud Virtual Machine", Other: "Google Cloud Virtual Machines"},
+		Label: discovery_kit_api.PluralLabel{One: "Google Cloud virtual machine", Other: "Google Cloud virtual machines"},
 
 		// Category for the targets to appear in
-		Category: new("cloud"),
+		Category: new("Cloud"),
 
 		// Specify attributes shown in table columns and to be used for sorting
 		Table: discovery_kit_api.Table{
@@ -196,15 +196,15 @@ func (d *vmDiscovery) DescribeAttributes() []discovery_kit_api.AttributeDescript
 		{
 			Attribute: attrClusterName,
 			Label: discovery_kit_api.PluralLabel{
-				One:   "Cluster Name",
-				Other: "Cluster Names",
+				One:   "Cluster name",
+				Other: "Cluster names",
 			},
 		},
 		{
 			Attribute: "gcp-kubernetes-engine.cluster.location",
 			Label: discovery_kit_api.PluralLabel{
-				One:   "Cluster Location",
-				Other: "Cluster Locations",
+				One:   "Cluster location",
+				Other: "Cluster locations",
 			},
 		},
 	}

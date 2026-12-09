@@ -52,34 +52,34 @@ func (e *virtualMachineStateAction) NewEmptyState() VirtualMachineStateChangeSta
 func (e *virtualMachineStateAction) Describe() action_kit_api.ActionDescription {
 	return action_kit_api.ActionDescription{
 		Id:          VirtualMachineStateActionId,
-		Label:       "Change Virtual Machine State",
-		Description: "Reset, stop, suspend, delete or start Google Cloud virtual machines",
+		Label:       "Change virtual machine state",
+		Description: "Reset, stop, suspend, delete or start Google Cloud virtual machines.",
 		Version:     extbuild.GetSemverVersionStringOrUnknown(),
 		Icon:        new(targetIcon),
 		TargetSelection: new(action_kit_api.TargetSelection{
 			TargetType: TargetIDVM,
 			SelectionTemplates: new([]action_kit_api.TargetSelectionTemplate{
 				{
-					Label:       "vm-name",
+					Label:       "VM name",
 					Description: new("Find gcp virtual machine by name"),
 					Query:       "gcp-vm.name=\"\"",
 				},
 				{
-					Label:       "cluster name",
+					Label:       "Cluster name",
 					Description: new("Find gcp virtual machine by cluster name"),
 					Query:       "gcp-kubernetes-engine.cluster.name=\"\"",
 				},
 			}),
 		}),
 		Technology:  new("GCP"),
-		Category:    new("Virtual Machines"),
+		Category:    new("Virtual machines"),
 		TimeControl: action_kit_api.TimeControlInstantaneous,
 		Kind:        action_kit_api.Attack,
 		Parameters: []action_kit_api.ActionParameter{
 			{
 				Name:        "action",
 				Label:       "Action",
-				Description: new("The kind of state change operation to execute for the gcp virtual machines"),
+				Description: new("The kind of state change operation to execute for the GCP virtual machines."),
 				Required:    new(true),
 				Type:        action_kit_api.ActionParameterTypeString,
 				Options: new([]action_kit_api.ParameterOption{

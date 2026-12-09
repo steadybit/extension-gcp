@@ -51,7 +51,7 @@ func (d *redisDiscovery) DescribeTarget() discovery_kit_api.TargetDescription {
 		Version:  extbuild.GetSemverVersionStringOrUnknown(),
 		Icon:     extutil.Ptr(targetIcon),
 		Label:    discovery_kit_api.PluralLabel{One: "Memorystore for Redis instance", Other: "Memorystore for Redis instances"},
-		Category: extutil.Ptr("cloud"),
+		Category: extutil.Ptr("Cloud"),
 		Table: discovery_kit_api.Table{
 			Columns: []discovery_kit_api.Column{
 				{Attribute: "steadybit.label"},

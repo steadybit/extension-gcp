@@ -58,7 +58,7 @@ func (a *cloudSqlFailoverAttack) Describe() action_kit_api.ActionDescription {
 			TargetType: TargetIDInstance,
 			SelectionTemplates: extutil.Ptr([]action_kit_api.TargetSelectionTemplate{
 				{
-					Label:       "by Cloud SQL instance name",
+					Label:       "By Cloud SQL instance name",
 					Description: extutil.Ptr("Find Cloud SQL instance by name"),
 					Query:       "gcp.cloudsql.instance.name=\"\"",
 				},
