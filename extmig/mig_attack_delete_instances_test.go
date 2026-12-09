@@ -22,10 +22,10 @@ func migPrepareReq(attrs map[string][]string, cfg map[string]interface{}) action
 }
 
 var validMigTargetAttrs = map[string][]string{
-	"gcp.project.id":  {"proj-a"},
-	"gcp.mig.scope":   {"zonal"},
+	"gcp.project.id":   {"proj-a"},
+	"gcp.mig.scope":    {"zonal"},
 	"gcp.mig.location": {"europe-west1-a"},
-	"gcp.mig.name":    {"web"},
+	"gcp.mig.name":     {"web"},
 }
 
 func TestMigDelete_Prepare_MissingRequiredAttr(t *testing.T) {
@@ -50,12 +50,12 @@ func TestMigDelete_Prepare_PercentageOutOfRange(t *testing.T) {
 	// 0% invalid
 	_, err := a.Prepare(context.Background(), &state, migPrepareReq(validMigTargetAttrs, map[string]interface{}{"percentage": 0}))
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "percentage")
+	assert.Contains(t, err.Error(), "Percentage must be between 1 and 100")
 
 	// 101% invalid
 	_, err = a.Prepare(context.Background(), &state, migPrepareReq(validMigTargetAttrs, map[string]interface{}{"percentage": 101}))
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "percentage")
+	assert.Contains(t, err.Error(), "Percentage must be between 1 and 100")
 }
 
 func TestMigDelete_Prepare_HighImpactGate(t *testing.T) {

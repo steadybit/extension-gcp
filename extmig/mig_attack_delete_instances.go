@@ -93,16 +93,16 @@ func (a *migDeleteInstancesAttack) NewEmptyState() MigDeleteInstancesState {
 
 func (a *migDeleteInstancesAttack) Describe() action_kit_api.ActionDescription {
 	return action_kit_api.ActionDescription{
-		Id:    MigDeleteInstancesActionId,
-		Label: "Recreate MIG instances",
-		Description: "Recreates a percentage of RUNNING instances in a Managed Instance Group. The MIG's targetSize is preserved (unlike deleteInstances, which shrinks it). Not reversible.",
-		Version: extbuild.GetSemverVersionStringOrUnknown(),
-		Icon:    extutil.Ptr(targetIcon),
+		Id:          MigDeleteInstancesActionId,
+		Label:       "Recreate MIG instances",
+		Description: "Recreates a percentage of RUNNING instances in a managed instance group. The MIG's targetSize is preserved (unlike deleteInstances, which shrinks it). Not reversible.",
+		Version:     extbuild.GetSemverVersionStringOrUnknown(),
+		Icon:        extutil.Ptr(targetIcon),
 		TargetSelection: extutil.Ptr(action_kit_api.TargetSelection{
 			TargetType: TargetIDMig,
 			SelectionTemplates: extutil.Ptr([]action_kit_api.TargetSelectionTemplate{
 				{
-					Label:       "by MIG name",
+					Label:       "By MIG name",
 					Description: extutil.Ptr("Find MIG by name"),
 					Query:       "gcp.mig.name=\"\"",
 				},
@@ -147,11 +147,14 @@ func (a *migDeleteInstancesAttack) Prepare(ctx context.Context, state *MigDelete
 	}
 	pct := extutil.ToInt(request.Config["percentage"])
 	if pct < 1 || pct > 100 {
-		return nil, extension_kit.ToError("percentage must be between 1 and 100.", nil)
+		return nil, extension_kit.ToError("Percentage must be between 1 and 100", nil)
 	}
 	confirmHigh := extutil.ToBool(request.Config["confirmHighImpact"])
 	if pct > 50 && !confirmHigh {
-		return nil, extension_kit.ToError("Percentages above 50% require the 'Allow percentages above 50%' flag — half the MIG will be recreated at once.", nil)
+		return nil, extension_kit.ExtensionError{
+			Title:  "Percentages above 50% require the 'Allow percentages above 50%' flag",
+			Detail: extutil.Ptr("Half the MIG will be recreated at once."),
+		}
 	}
 	state.Percentage = pct
 
@@ -254,7 +257,7 @@ func (a *migDeleteInstancesAttack) listRunningInstances(ctx context.Context, sta
 
 func (a *migDeleteInstancesAttack) Start(ctx context.Context, state *MigDeleteInstancesState) (*action_kit_api.StartResult, error) {
 	if len(state.Instances) == 0 {
-		return nil, extension_kit.ToError("No instances selected for recreation.", nil)
+		return nil, extension_kit.ToError("No instances selected for recreation", nil)
 	}
 	switch state.Scope {
 	case "zonal":

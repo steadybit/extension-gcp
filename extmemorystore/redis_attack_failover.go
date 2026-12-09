@@ -54,16 +54,16 @@ func (a *redisFailoverAttack) NewEmptyState() RedisFailoverState { return RedisF
 
 func (a *redisFailoverAttack) Describe() action_kit_api.ActionDescription {
 	return action_kit_api.ActionDescription{
-		Id:    RedisFailoverActionId,
-		Label: "Trigger Memorystore for Redis failover",
+		Id:          RedisFailoverActionId,
+		Label:       "Trigger Memorystore for Redis failover",
 		Description: "Fails over a STANDARD_HA Memorystore Redis instance's primary to its replica. Not reversible.",
-		Version: extbuild.GetSemverVersionStringOrUnknown(),
-		Icon:    extutil.Ptr(targetIcon),
+		Version:     extbuild.GetSemverVersionStringOrUnknown(),
+		Icon:        extutil.Ptr(targetIcon),
 		TargetSelection: extutil.Ptr(action_kit_api.TargetSelection{
 			TargetType: TargetIDRedisInstance,
 			SelectionTemplates: extutil.Ptr([]action_kit_api.TargetSelectionTemplate{
 				{
-					Label:       "by instance ID",
+					Label:       "By instance ID",
 					Description: extutil.Ptr("Find Memorystore Redis instance by ID"),
 					Query:       "gcp.memorystore.instance.id=\"\"",
 				},

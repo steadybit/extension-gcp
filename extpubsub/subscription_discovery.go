@@ -51,7 +51,7 @@ func (d *subscriptionDiscovery) DescribeTarget() discovery_kit_api.TargetDescrip
 		Version:  extbuild.GetSemverVersionStringOrUnknown(),
 		Icon:     extutil.Ptr(targetIcon),
 		Label:    discovery_kit_api.PluralLabel{One: "Pub/Sub subscription", Other: "Pub/Sub subscriptions"},
-		Category: extutil.Ptr("cloud"),
+		Category: extutil.Ptr("Cloud"),
 		Table: discovery_kit_api.Table{
 			Columns: []discovery_kit_api.Column{
 				{Attribute: "steadybit.label"},

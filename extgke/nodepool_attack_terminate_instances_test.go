@@ -22,10 +22,10 @@ func gkePrepareReq(attrs map[string][]string, cfg map[string]interface{}) action
 }
 
 var validNodePoolAttrs = map[string][]string{
-	"gcp.project.id":            {"proj-a"},
-	attrClusterName:             {"prod"},
-	"gcp.gke.nodepool.name":     {"default-pool"},
-	"gcp.gke.cluster.location":  {"europe-west1-b"},
+	"gcp.project.id":           {"proj-a"},
+	attrClusterName:            {"prod"},
+	"gcp.gke.nodepool.name":    {"default-pool"},
+	"gcp.gke.cluster.location": {"europe-west1-b"},
 }
 
 func TestNodePoolTerminate_Prepare_MissingRequiredAttr(t *testing.T) {
@@ -50,11 +50,11 @@ func TestNodePoolTerminate_Prepare_PercentageOutOfRange(t *testing.T) {
 
 	_, err := a.Prepare(context.Background(), &state, gkePrepareReq(validNodePoolAttrs, map[string]interface{}{"percentage": 0}))
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "percentage")
+	assert.Contains(t, err.Error(), "Percentage must be between 1 and 100")
 
 	_, err = a.Prepare(context.Background(), &state, gkePrepareReq(validNodePoolAttrs, map[string]interface{}{"percentage": 101}))
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "percentage")
+	assert.Contains(t, err.Error(), "Percentage must be between 1 and 100")
 }
 
 func TestNodePoolTerminate_Prepare_HighImpactGate(t *testing.T) {

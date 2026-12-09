@@ -50,8 +50,8 @@ func (d *migDiscovery) DescribeTarget() discovery_kit_api.TargetDescription {
 		Id:       TargetIDMig,
 		Version:  extbuild.GetSemverVersionStringOrUnknown(),
 		Icon:     extutil.Ptr(targetIcon),
-		Label:    discovery_kit_api.PluralLabel{One: "Managed Instance Group", Other: "Managed Instance Groups"},
-		Category: extutil.Ptr("cloud"),
+		Label:    discovery_kit_api.PluralLabel{One: "Managed instance group", Other: "Managed instance groups"},
+		Category: extutil.Ptr("Cloud"),
 		Table: discovery_kit_api.Table{
 			Columns: []discovery_kit_api.Column{
 				{Attribute: "steadybit.label"},

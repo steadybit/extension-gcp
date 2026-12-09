@@ -27,7 +27,7 @@ These discoveries are disabled by default. Set the matching env var (or Helm `di
 |-----------------------------------|----------------------------------------------------------|--------------------------------------------|
 | GKE cluster                       | `STEADYBIT_EXTENSION_DISCOVERY_ENABLE_GKE_CLUSTER`       | `discovery.enable.gkeCluster`              |
 | GKE node pool (+ terminate-instances attack) | `STEADYBIT_EXTENSION_DISCOVERY_ENABLE_GKE_NODE_POOL`     | `discovery.enable.gkeNodePool`             |
-| Managed Instance Group (+ delete-instances attack) | `STEADYBIT_EXTENSION_DISCOVERY_ENABLE_MIG`               | `discovery.enable.mig`                     |
+| Managed instance group (+ delete-instances attack) | `STEADYBIT_EXTENSION_DISCOVERY_ENABLE_MIG`               | `discovery.enable.mig`                     |
 | Cloud NAT (+ disassociate-subnet attack) | `STEADYBIT_EXTENSION_DISCOVERY_ENABLE_CLOUD_NAT`          | `discovery.enable.cloudNat`                |
 | Persistent Disk                   | `STEADYBIT_EXTENSION_DISCOVERY_ENABLE_PERSISTENT_DISK`   | `discovery.enable.persistentDisk`          |
 | Cloud SQL (+ failover attack)     | `STEADYBIT_EXTENSION_DISCOVERY_ENABLE_CLOUD_SQL`         | `discovery.enable.cloudSql`                |
@@ -140,7 +140,7 @@ helm upgrade steadybit-extension-gcp \
     steadybit-extension-gcp/steadybit-extension-gcp
 ```
 
-### Linux Package
+### Linux package
 
 Please use
 our [agent-linux.sh script](https://docs.steadybit.com/install-and-configure/install-agent/install-on-linux-hosts)
@@ -155,7 +155,7 @@ Make sure that the extension is registered with the agent. In most cases this is
 the [documentation](https://docs.steadybit.com/install-and-configure/install-agent/extension-registration) for more
 information about extension registration and how to verify.
 
-## IAM Permissions
+## IAM permissions
 
 ### Enable the GCP APIs
 
@@ -225,7 +225,7 @@ Composing a custom role is fiddly. Most operators just bind Google's pre-defined
 
 If you use `STEADYBIT_EXTENSION_PROJECTS_ADVANCED` (per-project service-account impersonation), also grant `roles/iam.serviceAccountTokenCreator` on each target service account to the base identity the extension runs as.
 
-### Create Role and ServiceAccount
+### Create role and service account
 
 1. Enable the GCP APIs listed above for every project you configure in `gcp.projectID` / `gcp.projectIDs` / `gcp.projectsAdvanced`.
 2. Create a service account `steadybit-extension-gcp@<project>.iam.gserviceaccount.com`.
@@ -241,7 +241,7 @@ If you use `STEADYBIT_EXTENSION_PROJECTS_ADVANCED` (per-project service-account 
 6. Install the Helm chart referencing the secret; opt each module in via `discovery.enable.*` in the values file.
 
 
-## Version and Revision
+## Version and revision
 
 The version and revision of the extension:
 - are printed during the startup of the extension

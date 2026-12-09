@@ -49,16 +49,16 @@ func (a *cloudSqlFailoverAttack) NewEmptyState() CloudSqlFailoverState {
 
 func (a *cloudSqlFailoverAttack) Describe() action_kit_api.ActionDescription {
 	return action_kit_api.ActionDescription{
-		Id:    InstanceFailoverActionId,
-		Label: "Trigger Cloud SQL failover",
+		Id:          InstanceFailoverActionId,
+		Label:       "Trigger Cloud SQL failover",
 		Description: "Fails over a REGIONAL Cloud SQL HA instance to its standby. Not reversible.",
-		Version: extbuild.GetSemverVersionStringOrUnknown(),
-		Icon:    extutil.Ptr(targetIcon),
+		Version:     extbuild.GetSemverVersionStringOrUnknown(),
+		Icon:        extutil.Ptr(targetIcon),
 		TargetSelection: extutil.Ptr(action_kit_api.TargetSelection{
 			TargetType: TargetIDInstance,
 			SelectionTemplates: extutil.Ptr([]action_kit_api.TargetSelectionTemplate{
 				{
-					Label:       "by Cloud SQL instance name",
+					Label:       "By Cloud SQL instance name",
 					Description: extutil.Ptr("Find Cloud SQL instance by name"),
 					Query:       "gcp.cloudsql.instance.name=\"\"",
 				},

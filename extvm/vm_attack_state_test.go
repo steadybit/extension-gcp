@@ -64,7 +64,7 @@ func TestGcpVirtualMachineStateAction_Prepare(t *testing.T) {
 					},
 				}),
 			}),
-			wantedError: extension_kit.ToError("Target is missing the 'gcp.project.id' attribute.", nil),
+			wantedError: extension_kit.ToError("Target is missing the 'gcp.project.id' attribute", nil),
 		},
 		{
 			name: "Should return error if vm name is missing",
@@ -79,7 +79,7 @@ func TestGcpVirtualMachineStateAction_Prepare(t *testing.T) {
 					},
 				}),
 			}),
-			wantedError: extension_kit.ToError("Target is missing the 'gcp-vm.name' attribute.", nil),
+			wantedError: extension_kit.ToError("Target is missing the 'gcp-vm.name' attribute", nil),
 		},
 		{
 			name: "Should return error if zone is missing",
@@ -94,7 +94,7 @@ func TestGcpVirtualMachineStateAction_Prepare(t *testing.T) {
 					},
 				}),
 			}),
-			wantedError: extension_kit.ToError("Target is missing the 'gcp.zone' attribute.", nil),
+			wantedError: extension_kit.ToError("Target is missing the 'gcp.zone' attribute", nil),
 		},
 		{
 			name: "Should return error if action is missing",
@@ -108,7 +108,7 @@ func TestGcpVirtualMachineStateAction_Prepare(t *testing.T) {
 					},
 				}),
 			}),
-			wantedError: extension_kit.ToError("Missing attack action parameter.", nil),
+			wantedError: extension_kit.ToError("Missing attack action parameter", nil),
 		},
 	}
 
