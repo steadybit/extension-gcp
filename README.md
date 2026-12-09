@@ -225,7 +225,7 @@ Composing a custom role is fiddly. Most operators just bind Google's pre-defined
 
 If you use `STEADYBIT_EXTENSION_PROJECTS_ADVANCED` (per-project service-account impersonation), also grant `roles/iam.serviceAccountTokenCreator` on each target service account to the base identity the extension runs as.
 
-### Create role and ServiceAccount
+### Create role and service account
 
 1. Enable the GCP APIs listed above for every project you configure in `gcp.projectID` / `gcp.projectIDs` / `gcp.projectsAdvanced`.
 2. Create a service account `steadybit-extension-gcp@<project>.iam.gserviceaccount.com`.
