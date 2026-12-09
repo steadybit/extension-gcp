@@ -102,8 +102,8 @@ func (d *vmDiscovery) DescribeAttributes() []discovery_kit_api.AttributeDescript
 		{
 			Attribute: attrVmHostname,
 			Label: discovery_kit_api.PluralLabel{
-				One:   "Host name",
-				Other: "Host names",
+				One:   "Hostname",
+				Other: "Hostnames",
 			},
 		},
 		{
