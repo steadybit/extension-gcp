@@ -93,11 +93,11 @@ func (a *migDeleteInstancesAttack) NewEmptyState() MigDeleteInstancesState {
 
 func (a *migDeleteInstancesAttack) Describe() action_kit_api.ActionDescription {
 	return action_kit_api.ActionDescription{
-		Id:    MigDeleteInstancesActionId,
-		Label: "Recreate MIG instances",
+		Id:          MigDeleteInstancesActionId,
+		Label:       "Recreate MIG instances",
 		Description: "Recreates a percentage of RUNNING instances in a managed instance group. The MIG's targetSize is preserved (unlike deleteInstances, which shrinks it). Not reversible.",
-		Version: extbuild.GetSemverVersionStringOrUnknown(),
-		Icon:    extutil.Ptr(targetIcon),
+		Version:     extbuild.GetSemverVersionStringOrUnknown(),
+		Icon:        extutil.Ptr(targetIcon),
 		TargetSelection: extutil.Ptr(action_kit_api.TargetSelection{
 			TargetType: TargetIDMig,
 			SelectionTemplates: extutil.Ptr([]action_kit_api.TargetSelectionTemplate{

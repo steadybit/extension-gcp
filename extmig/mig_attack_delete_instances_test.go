@@ -22,10 +22,10 @@ func migPrepareReq(attrs map[string][]string, cfg map[string]interface{}) action
 }
 
 var validMigTargetAttrs = map[string][]string{
-	"gcp.project.id":  {"proj-a"},
-	"gcp.mig.scope":   {"zonal"},
+	"gcp.project.id":   {"proj-a"},
+	"gcp.mig.scope":    {"zonal"},
 	"gcp.mig.location": {"europe-west1-a"},
-	"gcp.mig.name":    {"web"},
+	"gcp.mig.name":     {"web"},
 }
 
 func TestMigDelete_Prepare_MissingRequiredAttr(t *testing.T) {

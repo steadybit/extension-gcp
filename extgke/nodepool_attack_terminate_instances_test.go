@@ -22,10 +22,10 @@ func gkePrepareReq(attrs map[string][]string, cfg map[string]interface{}) action
 }
 
 var validNodePoolAttrs = map[string][]string{
-	"gcp.project.id":            {"proj-a"},
-	attrClusterName:             {"prod"},
-	"gcp.gke.nodepool.name":     {"default-pool"},
-	"gcp.gke.cluster.location":  {"europe-west1-b"},
+	"gcp.project.id":           {"proj-a"},
+	attrClusterName:            {"prod"},
+	"gcp.gke.nodepool.name":    {"default-pool"},
+	"gcp.gke.cluster.location": {"europe-west1-b"},
 }
 
 func TestNodePoolTerminate_Prepare_MissingRequiredAttr(t *testing.T) {
