@@ -82,7 +82,7 @@ func (d *topicDiscovery) DiscoverTargets(ctx context.Context) ([]discovery_kit_a
 	return utils.ForEveryConfiguredGcpAccess(func(access *utils.GcpAccess, ctx context.Context) ([]discovery_kit_api.Target, error) {
 		client, err := pubsub.NewTopicAdminClient(ctx, access.ClientOptions...)
 		if err != nil {
-			return nil, fmt.Errorf("failed to create Pub/Sub topic admin client for project '%s': %w", access.ProjectID, err)
+			return nil, fmt.Errorf("failed to create Pub/Sub topic admin client for project \"%s\": %w", access.ProjectID, err)
 		}
 		defer func() { _ = client.Close() }()
 		return getAllTopics(ctx, client, access.ProjectID)

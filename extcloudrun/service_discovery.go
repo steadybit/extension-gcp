@@ -87,7 +87,7 @@ func (d *serviceDiscovery) DiscoverTargets(ctx context.Context) ([]discovery_kit
 	return utils.ForEveryConfiguredGcpAccess(func(access *utils.GcpAccess, ctx context.Context) ([]discovery_kit_api.Target, error) {
 		client, err := run.NewServicesClient(ctx, access.ClientOptions...)
 		if err != nil {
-			return nil, fmt.Errorf("failed to create Cloud Run services client for project '%s': %w", access.ProjectID, err)
+			return nil, fmt.Errorf("failed to create Cloud Run services client for project \"%s\": %w", access.ProjectID, err)
 		}
 		defer func() { _ = client.Close() }()
 		return getAllServices(ctx, client, access.ProjectID)

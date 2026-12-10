@@ -100,7 +100,7 @@ func (d *diskDiscovery) DiscoverTargets(ctx context.Context) ([]discovery_kit_ap
 	return utils.ForEveryConfiguredGcpAccess(func(access *utils.GcpAccess, ctx context.Context) ([]discovery_kit_api.Target, error) {
 		client, err := compute.NewDisksRESTClient(ctx, access.ClientOptions...)
 		if err != nil {
-			return nil, fmt.Errorf("failed to create Disks client for project '%s': %w", access.ProjectID, err)
+			return nil, fmt.Errorf("failed to create Disks client for project \"%s\": %w", access.ProjectID, err)
 		}
 		defer func() { _ = client.Close() }()
 		return getAllDisks(ctx, client, access.ProjectID)

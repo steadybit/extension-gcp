@@ -84,7 +84,7 @@ func (d *instanceDiscovery) DiscoverTargets(ctx context.Context) ([]discovery_ki
 	return utils.ForEveryConfiguredGcpAccess(func(access *utils.GcpAccess, ctx context.Context) ([]discovery_kit_api.Target, error) {
 		client, err := instance.NewInstanceAdminClient(ctx, access.ClientOptions...)
 		if err != nil {
-			return nil, fmt.Errorf("failed to create Spanner instance admin client for project '%s': %w", access.ProjectID, err)
+			return nil, fmt.Errorf("failed to create Spanner instance admin client for project \"%s\": %w", access.ProjectID, err)
 		}
 		defer func() { _ = client.Close() }()
 		return getAllInstances(ctx, client, access.ProjectID)

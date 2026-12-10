@@ -137,7 +137,7 @@ func (a *nodePoolTerminateInstancesAttack) Prepare(ctx context.Context, state *N
 	confirmHigh := extutil.ToBool(request.Config["confirmHighImpact"])
 	if pct > 50 && !confirmHigh {
 		return nil, extension_kit.ExtensionError{
-			Title:  "Percentages above 50% require the 'Allow percentages above 50%' flag",
+			Title:  "Percentages above 50% require the \"Allow percentages above 50%\" flag",
 			Detail: extutil.Ptr("Half the node pool will be recreated at once."),
 		}
 	}
@@ -225,7 +225,7 @@ func (a *nodePoolTerminateInstancesAttack) Prepare(ctx context.Context, state *N
 	// explicitly set.
 	if sampleSize*2 > len(allInstances) && !confirmHigh {
 		return nil, extension_kit.ToError(fmt.Sprintf(
-			"Effective impact %d of %d node(s) exceeds 50%% (small node pool rounds up to a full node). Set 'Allow percentages above 50%%' to acknowledge.",
+			"Effective impact %d of %d node(s) exceeds 50%% (small node pool rounds up to a full node). Set \"Allow percentages above 50%%\" to acknowledge.",
 			sampleSize, len(allInstances)), nil)
 	}
 	perm := a.rng(len(allInstances))

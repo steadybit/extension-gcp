@@ -152,7 +152,7 @@ func (a *migDeleteInstancesAttack) Prepare(ctx context.Context, state *MigDelete
 	confirmHigh := extutil.ToBool(request.Config["confirmHighImpact"])
 	if pct > 50 && !confirmHigh {
 		return nil, extension_kit.ExtensionError{
-			Title:  "Percentages above 50% require the 'Allow percentages above 50%' flag",
+			Title:  "Percentages above 50% require the \"Allow percentages above 50%\" flag",
 			Detail: extutil.Ptr("Half the MIG will be recreated at once."),
 		}
 	}
@@ -183,7 +183,7 @@ func (a *migDeleteInstancesAttack) Prepare(ctx context.Context, state *MigDelete
 	// safety gate is silently bypassed by MIG size, not by user request.
 	if sampleSize*2 > len(allInstances) && !confirmHigh {
 		return nil, extension_kit.ToError(fmt.Sprintf(
-			"Effective impact %d of %d instance(s) exceeds 50%% (small MIG rounds up to a full instance). Set 'Allow percentages above 50%%' to acknowledge.",
+			"Effective impact %d of %d instance(s) exceeds 50%% (small MIG rounds up to a full instance). Set \"Allow percentages above 50%%\" to acknowledge.",
 			sampleSize, len(allInstances)), nil)
 	}
 	perm := a.rng(len(allInstances))
