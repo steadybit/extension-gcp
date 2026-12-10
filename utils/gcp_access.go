@@ -66,7 +66,7 @@ func buildClientOptions(spec config.Specification, impersonateServiceAccount str
 		Scopes:          []string{"https://www.googleapis.com/auth/cloud-platform"},
 	}, sourceOpts...)
 	if err != nil {
-		return nil, fmt.Errorf("create impersonation token source for '%s': %w", impersonateServiceAccount, err)
+		return nil, fmt.Errorf("create impersonation token source for \"%s\": %w", impersonateServiceAccount, err)
 	}
 	return []option.ClientOption{option.WithTokenSource(ts)}, nil
 }
@@ -75,7 +75,7 @@ func buildClientOptions(spec config.Specification, impersonateServiceAccount str
 func GetGcpAccess(projectID string) (*GcpAccess, error) {
 	a, ok := projects[projectID]
 	if !ok {
-		return nil, fmt.Errorf("no GCP access configured for project '%s'", projectID)
+		return nil, fmt.Errorf("no GCP access configured for project \"%s\"", projectID)
 	}
 	return &a, nil
 }

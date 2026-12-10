@@ -72,7 +72,7 @@ func (e *virtualMachineStateAction) Describe() action_kit_api.ActionDescription 
 			}),
 		}),
 		Technology:  new("GCP"),
-		Category:    new("Virtual machines"),
+		Category:    new("Compute Engine"),
 		TimeControl: action_kit_api.TimeControlInstantaneous,
 		Kind:        action_kit_api.Attack,
 		Parameters: []action_kit_api.ActionParameter{
@@ -112,17 +112,17 @@ func (e *virtualMachineStateAction) Describe() action_kit_api.ActionDescription 
 func (e *virtualMachineStateAction) Prepare(_ context.Context, state *VirtualMachineStateChangeState, request action_kit_api.PrepareActionRequestBody) (*action_kit_api.PrepareResult, error) {
 	vmName := request.Target.Attributes["gcp-vm.name"]
 	if len(vmName) == 0 {
-		return nil, extension_kit.ToError("Target is missing the 'gcp-vm.name' attribute", nil)
+		return nil, extension_kit.ToError("Target is missing the \"gcp-vm.name\" attribute", nil)
 	}
 
 	zone := request.Target.Attributes["gcp.zone"]
 	if len(zone) == 0 {
-		return nil, extension_kit.ToError("Target is missing the 'gcp.zone' attribute", nil)
+		return nil, extension_kit.ToError("Target is missing the \"gcp.zone\" attribute", nil)
 	}
 
 	projectId := request.Target.Attributes["gcp.project.id"]
 	if len(projectId) == 0 {
-		return nil, extension_kit.ToError("Target is missing the 'gcp.project.id' attribute", nil)
+		return nil, extension_kit.ToError("Target is missing the \"gcp.project.id\" attribute", nil)
 	}
 
 	action := request.Config["action"]
@@ -176,7 +176,7 @@ func (e *virtualMachineStateAction) Start(ctx context.Context, state *VirtualMac
 			Instance: state.VmName,
 		})
 	} else {
-		return nil, extension_kit.ToError(fmt.Sprintf("Unknown state change attack '%s'", state.Action), nil)
+		return nil, extension_kit.ToError(fmt.Sprintf("Unknown state change attack \"%s\"", state.Action), nil)
 	}
 
 	if err != nil {
@@ -189,7 +189,7 @@ func (e *virtualMachineStateAction) Start(ctx context.Context, state *VirtualMac
 			Str("project", state.ProjectId).
 			Dur("duration", time.Since(started)).
 			Msg("Failed to change the state of the virtual machine.")
-		return nil, extension_kit.ToError(fmt.Sprintf("Failed to execute state change attack '%s' on vm '%s'", state.Action, state.VmName), err)
+		return nil, extension_kit.ToError(fmt.Sprintf("Failed to execute state change attack \"%s\" on VM \"%s\"", state.Action, state.VmName), err)
 	}
 
 	return nil, nil

@@ -87,7 +87,7 @@ func (a *nodePoolTerminateInstancesAttack) Describe() action_kit_api.ActionDescr
 			TargetType: TargetIDNodePool,
 			SelectionTemplates: extutil.Ptr([]action_kit_api.TargetSelectionTemplate{
 				{
-					Label:       "By cluster name and node pool name",
+					Label:       "Cluster and node pool name",
 					Description: extutil.Ptr("Find GKE node pool by cluster name and node pool name"),
 					Query:       "gcp.gke.cluster.name=\"\" and gcp.gke.nodepool.name=\"\"",
 				},
@@ -137,7 +137,7 @@ func (a *nodePoolTerminateInstancesAttack) Prepare(ctx context.Context, state *N
 	confirmHigh := extutil.ToBool(request.Config["confirmHighImpact"])
 	if pct > 50 && !confirmHigh {
 		return nil, extension_kit.ExtensionError{
-			Title:  "Percentages above 50% require the 'Allow percentages above 50%' flag",
+			Title:  "Percentages above 50% require the \"Allow percentages above 50%\" flag",
 			Detail: extutil.Ptr("Half the node pool will be recreated at once."),
 		}
 	}
@@ -224,9 +224,10 @@ func (a *nodePoolTerminateInstancesAttack) Prepare(ctx context.Context, state *N
 	// 50 % (e.g. pct=50 on 1 node → 100 %). Refuse unless confirmHighImpact was
 	// explicitly set.
 	if sampleSize*2 > len(allInstances) && !confirmHigh {
-		return nil, extension_kit.ToError(fmt.Sprintf(
-			"Effective impact %d of %d node(s) exceeds 50%% (small node pool rounds up to a full node). Set 'Allow percentages above 50%%' to acknowledge.",
-			sampleSize, len(allInstances)), nil)
+		return nil, extension_kit.ExtensionError{
+			Title:  "Effective impact exceeds 50%",
+			Detail: extutil.Ptr(fmt.Sprintf("%d of %d node(s) would be affected, because a small node pool rounds up to a full node. Set \"Allow percentages above 50%%\" to acknowledge.", sampleSize, len(allInstances))),
+		}
 	}
 	perm := a.rng(len(allInstances))
 	state.InstancesByMig = make(map[string][]string)

@@ -63,7 +63,7 @@ func (a *redisFailoverAttack) Describe() action_kit_api.ActionDescription {
 			TargetType: TargetIDRedisInstance,
 			SelectionTemplates: extutil.Ptr([]action_kit_api.TargetSelectionTemplate{
 				{
-					Label:       "By instance ID",
+					Label:       "Instance ID",
 					Description: extutil.Ptr("Find Memorystore Redis instance by ID"),
 					Query:       "gcp.memorystore.instance.id=\"\"",
 				},

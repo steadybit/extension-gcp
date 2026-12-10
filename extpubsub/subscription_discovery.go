@@ -91,7 +91,7 @@ func (d *subscriptionDiscovery) DiscoverTargets(ctx context.Context) ([]discover
 	return utils.ForEveryConfiguredGcpAccess(func(access *utils.GcpAccess, ctx context.Context) ([]discovery_kit_api.Target, error) {
 		client, err := pubsub.NewSubscriptionAdminClient(ctx, access.ClientOptions...)
 		if err != nil {
-			return nil, fmt.Errorf("failed to create Pub/Sub subscription admin client for project '%s': %w", access.ProjectID, err)
+			return nil, fmt.Errorf("failed to create Pub/Sub subscription admin client for project \"%s\": %w", access.ProjectID, err)
 		}
 		defer func() { _ = client.Close() }()
 		return getAllSubscriptions(ctx, client, access.ProjectID)

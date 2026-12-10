@@ -13,7 +13,7 @@ require (
 	github.com/steadybit/discovery-kit/go/discovery_kit_api v1.8.0
 	github.com/steadybit/discovery-kit/go/discovery_kit_commons v0.3.2
 	github.com/steadybit/discovery-kit/go/discovery_kit_sdk v1.6.1
-	github.com/steadybit/extension-kit v1.13.3
+	github.com/steadybit/extension-kit v1.13.4
 	github.com/stretchr/testify v1.12.1
 	google.golang.org/api v0.317.0
 	google.golang.org/protobuf v1.36.12

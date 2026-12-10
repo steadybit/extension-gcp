@@ -88,7 +88,7 @@ func (d *natDiscovery) DiscoverTargets(ctx context.Context) ([]discovery_kit_api
 	return utils.ForEveryConfiguredGcpAccess(func(access *utils.GcpAccess, ctx context.Context) ([]discovery_kit_api.Target, error) {
 		client, err := compute.NewRoutersRESTClient(ctx, access.ClientOptions...)
 		if err != nil {
-			return nil, fmt.Errorf("failed to create Routers client for project '%s': %w", access.ProjectID, err)
+			return nil, fmt.Errorf("failed to create Routers client for project \"%s\": %w", access.ProjectID, err)
 		}
 		defer func() { _ = client.Close() }()
 		return getAllNats(ctx, client, access.ProjectID)

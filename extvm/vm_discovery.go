@@ -214,13 +214,13 @@ func (d *vmDiscovery) DiscoverTargets(ctx context.Context) ([]discovery_kit_api.
 	return utils.ForEveryConfiguredGcpAccess(func(access *utils.GcpAccess, ctx context.Context) ([]discovery_kit_api.Target, error) {
 		client, err := newInstancesClientForAccess(ctx, access)
 		if err != nil {
-			return nil, fmt.Errorf("failed to get client for project '%s': %w", access.ProjectID, err)
+			return nil, fmt.Errorf("failed to get client for project \"%s\": %w", access.ProjectID, err)
 		}
 		defer func() { _ = client.Close() }()
 
 		instances, err := getAllVirtualMachinesInstances(ctx, client, access.ProjectID)
 		if err != nil {
-			return nil, fmt.Errorf("failed to list virtual machines in project '%s': %w", access.ProjectID, err)
+			return nil, fmt.Errorf("failed to list virtual machines in project \"%s\": %w", access.ProjectID, err)
 		}
 		return instancesToTargets(instances, access.ProjectID), nil
 	}, ctx, "virtual-machines")

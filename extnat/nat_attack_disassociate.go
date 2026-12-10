@@ -80,7 +80,7 @@ func (a *cloudNatDisassociateAttack) Describe() action_kit_api.ActionDescription
 			TargetType: TargetIDCloudNat,
 			SelectionTemplates: extutil.Ptr([]action_kit_api.TargetSelectionTemplate{
 				{
-					Label:       "By router + NAT name",
+					Label:       "Router and NAT name",
 					Description: extutil.Ptr("Find Cloud NAT by router name and NAT name"),
 					Query:       "gcp.cloud-nat.router=\"\" and gcp.cloud-nat.name=\"\"",
 				},

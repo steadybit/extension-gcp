@@ -93,7 +93,7 @@ func (d *nodePoolDiscovery) DiscoverTargets(ctx context.Context) ([]discovery_ki
 	return utils.ForEveryConfiguredGcpAccess(func(access *utils.GcpAccess, ctx context.Context) ([]discovery_kit_api.Target, error) {
 		client, err := container.NewClusterManagerClient(ctx, access.ClientOptions...)
 		if err != nil {
-			return nil, fmt.Errorf("failed to create GKE client for project '%s': %w", access.ProjectID, err)
+			return nil, fmt.Errorf("failed to create GKE client for project \"%s\": %w", access.ProjectID, err)
 		}
 		defer func() { _ = client.Close() }()
 		return getAllNodePools(ctx, client, access.ProjectID)

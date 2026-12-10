@@ -66,7 +66,7 @@ func TestValidateProjects_PluralDuplicateProjectRejected(t *testing.T) {
 	spec := &Specification{ProjectIds: []string{"proj-a", "proj-a"}}
 	err := validateProjects(spec)
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "duplicate projectId 'proj-a'")
+	assert.Contains(t, err.Error(), "duplicate projectId \"proj-a\"")
 }
 
 func TestValidateProjects_AdvancedDuplicateProjectRejected(t *testing.T) {
@@ -76,7 +76,7 @@ func TestValidateProjects_AdvancedDuplicateProjectRejected(t *testing.T) {
 	}}
 	err := validateProjects(spec)
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "duplicate projectId 'proj-a'")
+	assert.Contains(t, err.Error(), "duplicate projectId \"proj-a\"")
 }
 
 func TestValidateProjects_AdvancedEmptyProjectIdRejected(t *testing.T) {

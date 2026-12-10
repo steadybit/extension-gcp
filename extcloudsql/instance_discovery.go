@@ -90,7 +90,7 @@ func (d *instanceDiscovery) DiscoverTargets(ctx context.Context) ([]discovery_ki
 	return utils.ForEveryConfiguredGcpAccess(func(access *utils.GcpAccess, ctx context.Context) ([]discovery_kit_api.Target, error) {
 		svc, err := sqladmin.NewService(ctx, access.ClientOptions...)
 		if err != nil {
-			return nil, fmt.Errorf("failed to create Cloud SQL client for project '%s': %w", access.ProjectID, err)
+			return nil, fmt.Errorf("failed to create Cloud SQL client for project \"%s\": %w", access.ProjectID, err)
 		}
 		return getAllInstances(ctx, svc, access.ProjectID)
 	}, ctx, "cloudsql-instance")

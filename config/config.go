@@ -138,7 +138,7 @@ func validateProjects(c *Specification) error {
 			return fmt.Errorf("STEADYBIT_EXTENSION_PROJECTS_ADVANCED: every entry must have a non-empty projectId")
 		}
 		if _, dup := seen[p.ProjectID]; dup {
-			return fmt.Errorf("STEADYBIT_EXTENSION_PROJECTS_ADVANCED: duplicate projectId '%s'", p.ProjectID)
+			return fmt.Errorf("STEADYBIT_EXTENSION_PROJECTS_ADVANCED: duplicate projectId \"%s\"", p.ProjectID)
 		}
 		seen[p.ProjectID] = struct{}{}
 	}
@@ -149,7 +149,7 @@ func checkDuplicateIDs(source string, ids []string) error {
 	seen := make(map[string]struct{}, len(ids))
 	for _, id := range ids {
 		if _, dup := seen[id]; dup {
-			return fmt.Errorf("%s: duplicate projectId '%s'", source, id)
+			return fmt.Errorf("%s: duplicate projectId \"%s\"", source, id)
 		}
 		seen[id] = struct{}{}
 	}

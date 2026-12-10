@@ -102,7 +102,7 @@ func (a *migDeleteInstancesAttack) Describe() action_kit_api.ActionDescription {
 			TargetType: TargetIDMig,
 			SelectionTemplates: extutil.Ptr([]action_kit_api.TargetSelectionTemplate{
 				{
-					Label:       "By MIG name",
+					Label:       "MIG name",
 					Description: extutil.Ptr("Find MIG by name"),
 					Query:       "gcp.mig.name=\"\"",
 				},
@@ -152,7 +152,7 @@ func (a *migDeleteInstancesAttack) Prepare(ctx context.Context, state *MigDelete
 	confirmHigh := extutil.ToBool(request.Config["confirmHighImpact"])
 	if pct > 50 && !confirmHigh {
 		return nil, extension_kit.ExtensionError{
-			Title:  "Percentages above 50% require the 'Allow percentages above 50%' flag",
+			Title:  "Percentages above 50% require the \"Allow percentages above 50%\" flag",
 			Detail: extutil.Ptr("Half the MIG will be recreated at once."),
 		}
 	}
@@ -182,9 +182,10 @@ func (a *migDeleteInstancesAttack) Prepare(ctx context.Context, state *MigDelete
 	// happens unless confirmHighImpact was explicitly set — otherwise the
 	// safety gate is silently bypassed by MIG size, not by user request.
 	if sampleSize*2 > len(allInstances) && !confirmHigh {
-		return nil, extension_kit.ToError(fmt.Sprintf(
-			"Effective impact %d of %d instance(s) exceeds 50%% (small MIG rounds up to a full instance). Set 'Allow percentages above 50%%' to acknowledge.",
-			sampleSize, len(allInstances)), nil)
+		return nil, extension_kit.ExtensionError{
+			Title:  "Effective impact exceeds 50%",
+			Detail: extutil.Ptr(fmt.Sprintf("%d of %d instance(s) would be affected, because a small MIG rounds up to a full instance. Set \"Allow percentages above 50%%\" to acknowledge.", sampleSize, len(allInstances))),
+		}
 	}
 	perm := a.rng(len(allInstances))
 	state.Instances = make([]string, 0, sampleSize)
