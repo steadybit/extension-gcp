@@ -72,7 +72,7 @@ func (e *virtualMachineStateAction) Describe() action_kit_api.ActionDescription 
 			}),
 		}),
 		Technology:  new("GCP"),
-		Category:    new("Virtual machines"),
+		Category:    new("Compute Engine"),
 		TimeControl: action_kit_api.TimeControlInstantaneous,
 		Kind:        action_kit_api.Attack,
 		Parameters: []action_kit_api.ActionParameter{

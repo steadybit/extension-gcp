@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- fix: the VM state action is in the "Compute Engine" category, like the managed instance group action
 - fix: sentence case for all user-visible labels, following the [wording guide](https://github.com/steadybit/extension-kit/blob/main/docs/wording.md)
 
 ## v1.0.51
