@@ -102,7 +102,7 @@ func (a *migDeleteInstancesAttack) Describe() action_kit_api.ActionDescription {
 			TargetType: TargetIDMig,
 			SelectionTemplates: extutil.Ptr([]action_kit_api.TargetSelectionTemplate{
 				{
-					Label:       "By MIG name",
+					Label:       "MIG name",
 					Description: extutil.Ptr("Find MIG by name"),
 					Query:       "gcp.mig.name=\"\"",
 				},

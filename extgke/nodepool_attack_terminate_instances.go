@@ -87,7 +87,7 @@ func (a *nodePoolTerminateInstancesAttack) Describe() action_kit_api.ActionDescr
 			TargetType: TargetIDNodePool,
 			SelectionTemplates: extutil.Ptr([]action_kit_api.TargetSelectionTemplate{
 				{
-					Label:       "By cluster name and node pool name",
+					Label:       "Cluster and node pool name",
 					Description: extutil.Ptr("Find GKE node pool by cluster name and node pool name"),
 					Query:       "gcp.gke.cluster.name=\"\" and gcp.gke.nodepool.name=\"\"",
 				},
