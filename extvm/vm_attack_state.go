@@ -189,7 +189,7 @@ func (e *virtualMachineStateAction) Start(ctx context.Context, state *VirtualMac
 			Str("project", state.ProjectId).
 			Dur("duration", time.Since(started)).
 			Msg("Failed to change the state of the virtual machine.")
-		return nil, extension_kit.ToError(fmt.Sprintf("Failed to execute state change attack \"%s\" on vm \"%s\"", state.Action, state.VmName), err)
+		return nil, extension_kit.ToError(fmt.Sprintf("Failed to execute state change attack \"%s\" on VM \"%s\"", state.Action, state.VmName), err)
 	}
 
 	return nil, nil
