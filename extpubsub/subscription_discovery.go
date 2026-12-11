@@ -47,11 +47,12 @@ func (d *subscriptionDiscovery) Describe() discovery_kit_api.DiscoveryDescriptio
 
 func (d *subscriptionDiscovery) DescribeTarget() discovery_kit_api.TargetDescription {
 	return discovery_kit_api.TargetDescription{
-		Id:       TargetIDSubscription,
-		Version:  extbuild.GetSemverVersionStringOrUnknown(),
-		Icon:     extutil.Ptr(targetIcon),
-		Label:    discovery_kit_api.PluralLabel{One: "Pub/Sub subscription", Other: "Pub/Sub subscriptions"},
-		Category: extutil.Ptr("Cloud"),
+		Id:         TargetIDSubscription,
+		Version:    extbuild.GetSemverVersionStringOrUnknown(),
+		Icon:       extutil.Ptr(targetIcon),
+		Label:      discovery_kit_api.PluralLabel{One: "Google Cloud Pub/Sub subscription", Other: "Google Cloud Pub/Sub subscriptions"},
+		ShortLabel: &discovery_kit_api.PluralLabel{One: "Pub/Sub subscription", Other: "Pub/Sub subscriptions"},
+		Category:   extutil.Ptr("Cloud (Google)"),
 		Table: discovery_kit_api.Table{
 			Columns: []discovery_kit_api.Column{
 				{Attribute: "steadybit.label"},

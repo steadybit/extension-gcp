@@ -45,11 +45,12 @@ func (d *instanceDiscovery) Describe() discovery_kit_api.DiscoveryDescription {
 
 func (d *instanceDiscovery) DescribeTarget() discovery_kit_api.TargetDescription {
 	return discovery_kit_api.TargetDescription{
-		Id:       TargetIDInstance,
-		Version:  extbuild.GetSemverVersionStringOrUnknown(),
-		Icon:     extutil.Ptr(targetIcon),
-		Label:    discovery_kit_api.PluralLabel{One: "Cloud SQL instance", Other: "Cloud SQL instances"},
-		Category: extutil.Ptr("Cloud"),
+		Id:         TargetIDInstance,
+		Version:    extbuild.GetSemverVersionStringOrUnknown(),
+		Icon:       extutil.Ptr(targetIcon),
+		Label:      discovery_kit_api.PluralLabel{One: "Google Cloud SQL instance", Other: "Google Cloud SQL instances"},
+		ShortLabel: &discovery_kit_api.PluralLabel{One: "Cloud SQL instance", Other: "Cloud SQL instances"},
+		Category:   extutil.Ptr("Cloud (Google)"),
 		Table: discovery_kit_api.Table{
 			Columns: []discovery_kit_api.Column{
 				{Attribute: "steadybit.label"},

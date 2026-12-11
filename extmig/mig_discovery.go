@@ -47,11 +47,12 @@ func (d *migDiscovery) Describe() discovery_kit_api.DiscoveryDescription {
 
 func (d *migDiscovery) DescribeTarget() discovery_kit_api.TargetDescription {
 	return discovery_kit_api.TargetDescription{
-		Id:       TargetIDMig,
-		Version:  extbuild.GetSemverVersionStringOrUnknown(),
-		Icon:     extutil.Ptr(targetIcon),
-		Label:    discovery_kit_api.PluralLabel{One: "Managed instance group", Other: "Managed instance groups"},
-		Category: extutil.Ptr("Cloud"),
+		Id:         TargetIDMig,
+		Version:    extbuild.GetSemverVersionStringOrUnknown(),
+		Icon:       extutil.Ptr(targetIcon),
+		Label:      discovery_kit_api.PluralLabel{One: "Google Cloud managed instance group", Other: "Google Cloud managed instance groups"},
+		ShortLabel: &discovery_kit_api.PluralLabel{One: "Managed instance group", Other: "Managed instance groups"},
+		Category:   extutil.Ptr("Cloud (Google)"),
 		Table: discovery_kit_api.Table{
 			Columns: []discovery_kit_api.Column{
 				{Attribute: "steadybit.label"},
