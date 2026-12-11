@@ -47,11 +47,12 @@ func (d *serviceDiscovery) Describe() discovery_kit_api.DiscoveryDescription {
 
 func (d *serviceDiscovery) DescribeTarget() discovery_kit_api.TargetDescription {
 	return discovery_kit_api.TargetDescription{
-		Id:       TargetIDService,
-		Version:  extbuild.GetSemverVersionStringOrUnknown(),
-		Icon:     extutil.Ptr(targetIcon),
-		Label:    discovery_kit_api.PluralLabel{One: "Cloud Run service", Other: "Cloud Run services"},
-		Category: extutil.Ptr("Cloud"),
+		Id:         TargetIDService,
+		Version:    extbuild.GetSemverVersionStringOrUnknown(),
+		Icon:       extutil.Ptr(targetIcon),
+		Label:      discovery_kit_api.PluralLabel{One: "Google Cloud Run service", Other: "Google Cloud Run services"},
+		ShortLabel: &discovery_kit_api.PluralLabel{One: "Cloud Run service", Other: "Cloud Run services"},
+		Category:   extutil.Ptr("Cloud (Google)"),
 		Table: discovery_kit_api.Table{
 			Columns: []discovery_kit_api.Column{
 				{Attribute: "steadybit.label"},

@@ -47,11 +47,12 @@ func (d *topicDiscovery) Describe() discovery_kit_api.DiscoveryDescription {
 
 func (d *topicDiscovery) DescribeTarget() discovery_kit_api.TargetDescription {
 	return discovery_kit_api.TargetDescription{
-		Id:       TargetIDTopic,
-		Version:  extbuild.GetSemverVersionStringOrUnknown(),
-		Icon:     extutil.Ptr(targetIcon),
-		Label:    discovery_kit_api.PluralLabel{One: "Pub/Sub topic", Other: "Pub/Sub topics"},
-		Category: extutil.Ptr("Cloud"),
+		Id:         TargetIDTopic,
+		Version:    extbuild.GetSemverVersionStringOrUnknown(),
+		Icon:       extutil.Ptr(targetIcon),
+		Label:      discovery_kit_api.PluralLabel{One: "Google Cloud Pub/Sub topic", Other: "Google Cloud Pub/Sub topics"},
+		ShortLabel: &discovery_kit_api.PluralLabel{One: "Pub/Sub topic", Other: "Pub/Sub topics"},
+		Category:   extutil.Ptr("Cloud (Google)"),
 		Table: discovery_kit_api.Table{
 			Columns: []discovery_kit_api.Column{
 				{Attribute: "steadybit.label"},

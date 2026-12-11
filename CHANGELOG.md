@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- feat: target types are in the category "Cloud (Google)" instead of "Cloud", and every target type label starts with "Google Cloud" ("Google Cloud SQL instances", "Google Cloud VM instances", "Google Cloud NAT gateways"). The new short label keeps Google's product names ("Cloud SQL instances", "Cloud NAT gateways") and is shown where the category already names Google, e.g. in the Explorer, which used to cut them to "SQL instances" or "NATs".
 - fix: texts quote values and labels with double quotes instead of single quotes
 - fix: prefill query labels name what the query is filled with, without a leading "By" (e.g. "Prefill query with: Cloud SQL instance name")
 - fix: the VM state action is in the "Compute Engine" category, like the managed instance group action
