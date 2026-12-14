@@ -1,11 +1,33 @@
 # Changelog
 
-## Unreleased
+## v1.0.52
 
 - fix: texts quote values and labels with double quotes instead of single quotes
 - fix: prefill query labels name what the query is filled with, without a leading "By" (e.g. "Prefill query with: Cloud SQL instance name")
 - fix: the VM state action is in the "Compute Engine" category, like the managed instance group action
 - fix: sentence case for all user-visible labels, following the [wording guide](https://github.com/steadybit/extension-kit/blob/main/docs/wording.md)
+
+### Dependency updates
+
+- alpine 3.24 → 3.25
+- cloud.google.com/go/compute v1.75.0 → v1.76.0
+- cloud.google.com/go/iam v1.14.0 → v1.15.1
+- github.com/cenkalti/backoff/v7 v7.0.3 (added)
+- github.com/ebitengine/purego v0.11.2 (added)
+- github.com/elastic/go-sysinfo v1.15.5 → v1.16.0
+- github.com/getkin/kin-openapi v0.153.0 → v0.154.0
+- github.com/googleapis/gax-go/v2 v2.27.0 → v2.27.1
+- github.com/grpc-ecosystem/grpc-gateway/v2 v2.31.0 → v2.34.0
+- github.com/steadybit/action-kit/go/action_kit_sdk v1.4.3 → v1.4.4
+- github.com/steadybit/discovery-kit/go/discovery_kit_sdk v1.6.0 → v1.6.1
+- github.com/steadybit/extension-kit v1.13.2 → v1.13.4
+- go.opentelemetry.io/auto/sdk v1.2.1 → v1.2.2
+- go.opentelemetry.io/otel/* v1.47.0 → v1.48.0 (7 modules)
+- go.yaml.in/yaml/v3 v3.0.5 → v3.0.6
+- golang.org/x/exp v0.0.0-20260908205506-85c1c2202aba → v0.0.0-20261113113407-e3970619a1a4
+- google.golang.org/genproto v0.0.0-20261012220534-4341edf3f941 → v0.0.0-20261123191846-1e707ab9fbc2
+- google.golang.org/genproto/googleapis/api v0.0.0-20261012220534-4341edf3f941 → v0.0.0-20261202194610-22e8acf14972
+- google.golang.org/genproto/googleapis/rpc v0.0.0-20261118221215-c8830f628b3f → v0.0.0-20261202194610-22e8acf14972
 
 ## v1.0.51
 
