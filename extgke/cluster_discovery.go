@@ -84,11 +84,12 @@ func (d *clusterDiscovery) Describe() discovery_kit_api.DiscoveryDescription {
 
 func (d *clusterDiscovery) DescribeTarget() discovery_kit_api.TargetDescription {
 	return discovery_kit_api.TargetDescription{
-		Id:       TargetIDCluster,
-		Version:  extbuild.GetSemverVersionStringOrUnknown(),
-		Icon:     extutil.Ptr(targetIcon),
-		Label:    discovery_kit_api.PluralLabel{One: "GKE cluster", Other: "GKE clusters"},
-		Category: extutil.Ptr("Cloud"),
+		Id:         TargetIDCluster,
+		Version:    extbuild.GetSemverVersionStringOrUnknown(),
+		Icon:       extutil.Ptr(targetIcon),
+		Label:      discovery_kit_api.PluralLabel{One: "Google Cloud GKE cluster", Other: "Google Cloud GKE clusters"},
+		ShortLabel: &discovery_kit_api.PluralLabel{One: "GKE cluster", Other: "GKE clusters"},
+		Category:   extutil.Ptr("Cloud (Google)"),
 		Table: discovery_kit_api.Table{
 			Columns: []discovery_kit_api.Column{
 				{Attribute: "steadybit.label"},

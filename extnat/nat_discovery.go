@@ -48,11 +48,12 @@ func (d *natDiscovery) Describe() discovery_kit_api.DiscoveryDescription {
 
 func (d *natDiscovery) DescribeTarget() discovery_kit_api.TargetDescription {
 	return discovery_kit_api.TargetDescription{
-		Id:       TargetIDCloudNat,
-		Version:  extbuild.GetSemverVersionStringOrUnknown(),
-		Icon:     extutil.Ptr(targetIcon),
-		Label:    discovery_kit_api.PluralLabel{One: "Cloud NAT", Other: "Cloud NATs"},
-		Category: extutil.Ptr("Cloud"),
+		Id:         TargetIDCloudNat,
+		Version:    extbuild.GetSemverVersionStringOrUnknown(),
+		Icon:       extutil.Ptr(targetIcon),
+		Label:      discovery_kit_api.PluralLabel{One: "Google Cloud NAT gateway", Other: "Google Cloud NAT gateways"},
+		ShortLabel: &discovery_kit_api.PluralLabel{One: "Cloud NAT gateway", Other: "Cloud NAT gateways"},
+		Category:   extutil.Ptr("Cloud (Google)"),
 		Table: discovery_kit_api.Table{
 			Columns: []discovery_kit_api.Column{
 				{Attribute: "steadybit.label"},

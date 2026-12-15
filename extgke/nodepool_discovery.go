@@ -47,11 +47,12 @@ func (d *nodePoolDiscovery) Describe() discovery_kit_api.DiscoveryDescription {
 
 func (d *nodePoolDiscovery) DescribeTarget() discovery_kit_api.TargetDescription {
 	return discovery_kit_api.TargetDescription{
-		Id:       TargetIDNodePool,
-		Version:  extbuild.GetSemverVersionStringOrUnknown(),
-		Icon:     extutil.Ptr(targetIcon),
-		Label:    discovery_kit_api.PluralLabel{One: "GKE node pool", Other: "GKE node pools"},
-		Category: extutil.Ptr("Cloud"),
+		Id:         TargetIDNodePool,
+		Version:    extbuild.GetSemverVersionStringOrUnknown(),
+		Icon:       extutil.Ptr(targetIcon),
+		Label:      discovery_kit_api.PluralLabel{One: "Google Cloud GKE node pool", Other: "Google Cloud GKE node pools"},
+		ShortLabel: &discovery_kit_api.PluralLabel{One: "GKE node pool", Other: "GKE node pools"},
+		Category:   extutil.Ptr("Cloud (Google)"),
 		Table: discovery_kit_api.Table{
 			Columns: []discovery_kit_api.Column{
 				{Attribute: "steadybit.label"},

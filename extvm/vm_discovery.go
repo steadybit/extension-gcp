@@ -58,10 +58,11 @@ func (d *vmDiscovery) DescribeTarget() discovery_kit_api.TargetDescription {
 		Icon:    new(targetIcon),
 
 		// Labels used in the UI
-		Label: discovery_kit_api.PluralLabel{One: "Google Cloud virtual machine", Other: "Google Cloud virtual machines"},
+		Label:      discovery_kit_api.PluralLabel{One: "Google Cloud VM instance", Other: "Google Cloud VM instances"},
+		ShortLabel: &discovery_kit_api.PluralLabel{One: "VM instance", Other: "VM instances"},
 
 		// Category for the targets to appear in
-		Category: new("Cloud"),
+		Category: new("Cloud (Google)"),
 
 		// Specify attributes shown in table columns and to be used for sorting
 		Table: discovery_kit_api.Table{

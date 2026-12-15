@@ -59,11 +59,12 @@ func (d *diskDiscovery) Describe() discovery_kit_api.DiscoveryDescription {
 
 func (d *diskDiscovery) DescribeTarget() discovery_kit_api.TargetDescription {
 	return discovery_kit_api.TargetDescription{
-		Id:       TargetIDDisk,
-		Version:  extbuild.GetSemverVersionStringOrUnknown(),
-		Icon:     extutil.Ptr(targetIcon),
-		Label:    discovery_kit_api.PluralLabel{One: "Persistent Disk", Other: "Persistent Disks"},
-		Category: extutil.Ptr("Cloud"),
+		Id:         TargetIDDisk,
+		Version:    extbuild.GetSemverVersionStringOrUnknown(),
+		Icon:       extutil.Ptr(targetIcon),
+		Label:      discovery_kit_api.PluralLabel{One: "Google Cloud persistent disk", Other: "Google Cloud persistent disks"},
+		ShortLabel: &discovery_kit_api.PluralLabel{One: "Persistent disk", Other: "Persistent disks"},
+		Category:   extutil.Ptr("Cloud (Google)"),
 		Table: discovery_kit_api.Table{
 			Columns: []discovery_kit_api.Column{
 				{Attribute: "steadybit.label"},
