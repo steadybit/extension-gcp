@@ -199,12 +199,13 @@ If you build a custom role, these are the exact permissions the extension calls:
 
 **Attacks (always required for VM state)**
 - `compute.instances.reset`, `compute.instances.stop`, `compute.instances.suspend`, `compute.instances.delete`, `compute.instances.start`
+- `compute.zoneOperations.get`: the step follows the operation until GCP has completed it
 
 **Attacks (opt-in modules)**
-- GKE node pool terminate-instances: `compute.instanceGroupManagers.listManagedInstances`, `compute.instanceGroupManagers.deleteInstances`
-- MIG delete-instances: `compute.instanceGroupManagers.deleteInstances` (and `compute.regionInstanceGroupManagers.deleteInstances` for regional MIGs)
-- Cloud NAT disassociate: `compute.routers.get`, `compute.routers.patch`
-- Cloud SQL failover: `cloudsql.instances.failover`
+- GKE node pool terminate-instances: `compute.instanceGroupManagers.get` (also covers listing the managed instances), `compute.instanceGroupManagers.update` (for recreateInstances), `compute.zoneOperations.get`
+- MIG delete-instances: `compute.instanceGroupManagers.get` (also covers listing the managed instances), `compute.instanceGroupManagers.update` (for recreateInstances; regional MIGs use the same permissions), `compute.zoneOperations.get` (`compute.regionOperations.get` for regional MIGs)
+- Cloud NAT disassociate: `compute.routers.get`, `compute.routers.patch`, `compute.regionOperations.get`
+- Cloud SQL failover: `cloudsql.instances.get`, `cloudsql.instances.failover`
 - Memorystore Redis failover: `redis.instances.failover`
 
 ### Suggested pre-defined roles
@@ -213,7 +214,7 @@ Composing a custom role is fiddly. Most operators just bind Google's pre-defined
 
 | Module | Pre-defined role | Notes |
 |---|---|---|
-| VM (state action) + MIG (delete-instances) + GKE node pool (terminate-instances) | `roles/compute.instanceAdmin.v1` | Covers `compute.instances.*` + `compute.instanceGroupManagers.deleteInstances`. |
+| VM (state action) + MIG (delete-instances) + GKE node pool (terminate-instances) | `roles/compute.instanceAdmin.v1` | Covers `compute.instances.*` + `compute.instanceGroupManagers.get` and `.update`. |
 | Any Compute discovery (routers, MIGs, disks) | `roles/compute.viewer` | Combine with `instanceAdmin.v1` above; viewer is broader for reads. |
 | Cloud NAT disassociate | `roles/compute.networkAdmin` | Grants `compute.routers.patch`. |
 | GKE cluster + node pool | `roles/container.developer` | Discovery reads. Terminate-instances uses `compute.instanceAdmin.v1` above (nodes are Compute-side). |
