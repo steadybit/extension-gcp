@@ -202,8 +202,8 @@ If you build a custom role, these are the exact permissions the extension calls:
 - `compute.zoneOperations.get`: the step follows the operation until GCP has completed it
 
 **Attacks (opt-in modules)**
-- GKE node pool terminate-instances: `compute.instanceGroupManagers.get` (also covers listing the managed instances), `compute.instanceGroupManagers.update` (for recreateInstances), `compute.zoneOperations.get`
-- MIG delete-instances: `compute.instanceGroupManagers.get` (also covers listing the managed instances), `compute.instanceGroupManagers.update` (for recreateInstances; regional MIGs use the same permissions), `compute.zoneOperations.get` (`compute.regionOperations.get` for regional MIGs)
+- GKE node pool terminate-instances: `compute.instanceGroupManagers.get` (to list the managed instances), `compute.instanceGroupManagers.update` (for recreateInstances), `compute.zoneOperations.get`
+- MIG delete-instances: `compute.instanceGroupManagers.get` (to list the managed instances), `compute.instanceGroupManagers.update` (for recreateInstances; regional MIGs use the same permissions), `compute.zoneOperations.get` (`compute.regionOperations.get` for regional MIGs)
 - Cloud NAT disassociate: `compute.routers.get`, `compute.routers.patch`, `compute.regionOperations.get`
 - Cloud SQL failover: `cloudsql.instances.get`, `cloudsql.instances.failover`
 - Memorystore Redis failover: `redis.instances.failover`

@@ -20,7 +20,6 @@ import (
 	extension_kit "github.com/steadybit/extension-kit"
 	"github.com/steadybit/extension-kit/extbuild"
 	"github.com/steadybit/extension-kit/extutil"
-	"google.golang.org/api/iterator"
 )
 
 // MigDeleteInstancesState holds the sampled instance URLs to recreate on Start.
@@ -37,10 +36,15 @@ type MigDeleteInstancesState struct {
 	Percentage int
 	Instances  []string
 	// Operation is the zonal or regional operation GCP started for the recreation. GCP finishes it once the
-	// instances are flagged for recreation; its Done flag is set then, and the step goes on to wait for the MIG.
+	// instances are flagged for recreation; its Done flag is set then, and the step goes on to wait until the MIG has
+	// recreated the instances.
 	Operation utils.ComputeOperation
-	// Finished is set once the outcome of the step was reported: the MIG is stable again, or the operation failed.
+	// Finished is set once the outcome of the step was reported: the instances are running again, or the operation
+	// failed.
 	Finished bool
+	// ReadFailures counts the failed reads of the operation or the MIG's instances in a row, see
+	// utils.ToleratedReadFailure.
+	ReadFailures int
 }
 
 type migDeleteInstancesAttack struct {
@@ -50,23 +54,25 @@ type migDeleteInstancesAttack struct {
 }
 
 type zonalMigApi interface {
-	ListManagedInstances(ctx context.Context, req *computepb.ListManagedInstancesInstanceGroupManagersRequest, opts ...gaxOpt) *compute.ManagedInstanceIterator
+	ListManagedInstances(ctx context.Context, req *computepb.ListManagedInstancesInstanceGroupManagersRequest, opts ...gaxOpt) ([]*computepb.ManagedInstance, error)
 	RecreateInstances(ctx context.Context, req *computepb.RecreateInstancesInstanceGroupManagerRequest, opts ...gaxOpt) (*computepb.Operation, error)
 	GetZoneOperation(ctx context.Context, req *computepb.GetZoneOperationRequest, opts ...gaxOpt) (*computepb.Operation, error)
-	Get(ctx context.Context, req *computepb.GetInstanceGroupManagerRequest, opts ...gaxOpt) (*computepb.InstanceGroupManager, error)
 }
 
 type regionalMigApi interface {
-	ListManagedInstances(ctx context.Context, req *computepb.ListManagedInstancesRegionInstanceGroupManagersRequest, opts ...gaxOpt) *compute.ManagedInstanceIterator
+	ListManagedInstances(ctx context.Context, req *computepb.ListManagedInstancesRegionInstanceGroupManagersRequest, opts ...gaxOpt) ([]*computepb.ManagedInstance, error)
 	RecreateInstances(ctx context.Context, req *computepb.RecreateInstancesRegionInstanceGroupManagerRequest, opts ...gaxOpt) (*computepb.Operation, error)
 	GetRegionOperation(ctx context.Context, req *computepb.GetRegionOperationRequest, opts ...gaxOpt) (*computepb.Operation, error)
-	Get(ctx context.Context, req *computepb.GetRegionInstanceGroupManagerRequest, opts ...gaxOpt) (*computepb.InstanceGroupManager, error)
 }
 
 // zonalMigClient adapts the Compute Engine clients to zonalMigApi.
 type zonalMigClient struct {
 	*compute.InstanceGroupManagersClient
 	operations *compute.ZoneOperationsClient
+}
+
+func (c *zonalMigClient) ListManagedInstances(ctx context.Context, req *computepb.ListManagedInstancesInstanceGroupManagersRequest, opts ...gaxOpt) ([]*computepb.ManagedInstance, error) {
+	return utils.AllManagedInstances(c.InstanceGroupManagersClient.ListManagedInstances(ctx, req, opts...))
 }
 
 func (c *zonalMigClient) RecreateInstances(ctx context.Context, req *computepb.RecreateInstancesInstanceGroupManagerRequest, opts ...gaxOpt) (*computepb.Operation, error) {
@@ -81,6 +87,10 @@ func (c *zonalMigClient) GetZoneOperation(ctx context.Context, req *computepb.Ge
 type regionalMigClient struct {
 	*compute.RegionInstanceGroupManagersClient
 	operations *compute.RegionOperationsClient
+}
+
+func (c *regionalMigClient) ListManagedInstances(ctx context.Context, req *computepb.ListManagedInstancesRegionInstanceGroupManagersRequest, opts ...gaxOpt) ([]*computepb.ManagedInstance, error) {
+	return utils.AllManagedInstances(c.RegionInstanceGroupManagersClient.ListManagedInstances(ctx, req, opts...))
 }
 
 func (c *regionalMigClient) RecreateInstances(ctx context.Context, req *computepb.RecreateInstancesRegionInstanceGroupManagerRequest, opts ...gaxOpt) (*computepb.Operation, error) {
@@ -259,56 +269,20 @@ func (a *migDeleteInstancesAttack) Prepare(ctx context.Context, state *MigDelete
 }
 
 func (a *migDeleteInstancesAttack) listRunningInstances(ctx context.Context, state *MigDeleteInstancesState) ([]string, error) {
+	mig, closer, err := a.migReader(ctx, state)
+	if err != nil {
+		return nil, err
+	}
+	defer closer()
+	managed, err := mig.managedInstances(ctx)
+	if err != nil {
+		return nil, err
+	}
 	result := make([]string, 0)
-	switch state.Scope {
-	case "zonal":
-		client, closer, err := a.zonalClientProvider(ctx, state.ProjectID)
-		if err != nil {
-			return nil, err
+	for _, mi := range managed {
+		if mi.GetInstanceStatus() == "RUNNING" && mi.GetInstance() != "" {
+			result = append(result, mi.GetInstance())
 		}
-		defer closer()
-		it := client.ListManagedInstances(ctx, &computepb.ListManagedInstancesInstanceGroupManagersRequest{
-			Project:              state.ProjectID,
-			Zone:                 state.Location,
-			InstanceGroupManager: state.MigName,
-		})
-		for {
-			mi, err := it.Next()
-			if err == iterator.Done {
-				break
-			}
-			if err != nil {
-				return nil, err
-			}
-			if mi.GetInstanceStatus() == "RUNNING" && mi.GetInstance() != "" {
-				result = append(result, mi.GetInstance())
-			}
-		}
-	case "regional":
-		client, closer, err := a.regionalClientProvider(ctx, state.ProjectID)
-		if err != nil {
-			return nil, err
-		}
-		defer closer()
-		it := client.ListManagedInstances(ctx, &computepb.ListManagedInstancesRegionInstanceGroupManagersRequest{
-			Project:              state.ProjectID,
-			Region:               state.Location,
-			InstanceGroupManager: state.MigName,
-		})
-		for {
-			mi, err := it.Next()
-			if err == iterator.Done {
-				break
-			}
-			if err != nil {
-				return nil, err
-			}
-			if mi.GetInstanceStatus() == "RUNNING" && mi.GetInstance() != "" {
-				result = append(result, mi.GetInstance())
-			}
-		}
-	default:
-		return nil, fmt.Errorf("unsupported MIG scope %q", state.Scope)
 	}
 	return result, nil
 }
@@ -367,17 +341,17 @@ func (a *migDeleteInstancesAttack) Start(ctx context.Context, state *MigDeleteIn
 		fmt.Sprintf("Recreation of %d instance(s) in MIG \"%s/%s\" requested; waiting for GCP to recreate them. The MIG's target size is preserved.", len(state.Instances), state.Location, state.MigName))}, nil
 }
 
-// Status follows the recreation once per call: first the operation until GCP has finished it, then the MIG until it
-// is stable again, i.e. until it has recreated the instances.
+// Status follows the recreation once per call: first the operation until GCP has finished it, then the recreated
+// instances until the MIG has recreated them and they are running again.
 func (a *migDeleteInstancesAttack) Status(ctx context.Context, state *MigDeleteInstancesState) (*action_kit_api.StatusResult, error) {
 	if state.Finished {
 		return &action_kit_api.StatusResult{Completed: true}, nil
 	}
-	progress, err := a.followRecreation(ctx, state)
+	check, err := a.followRecreation(ctx, state)
 	if err != nil {
 		return nil, err
 	}
-	if progress != recreationDone {
+	if check.progress != recreationDone {
 		return &action_kit_api.StatusResult{Completed: false}, nil
 	}
 	return &action_kit_api.StatusResult{Completed: true, Messages: migMessages(action_kit_api.Info, migOutcomeMessage(state))}, nil
@@ -389,17 +363,17 @@ func (a *migDeleteInstancesAttack) Stop(ctx context.Context, state *MigDeleteIns
 	if state.Finished || state.Operation.Name == "" {
 		return nil, nil
 	}
-	progress, err := a.followRecreation(ctx, state)
+	check, err := a.followRecreation(ctx, state)
 	if err != nil {
 		return nil, err
 	}
-	switch progress {
+	switch check.progress {
 	case recreationRunning:
 		return &action_kit_api.StopResult{Messages: migMessages(action_kit_api.Warn,
 			fmt.Sprintf("Recreation of instances in MIG \"%s/%s\" is still running in GCP (operation \"%s\"). It can't be cancelled and continues after the step.", state.Location, state.MigName, state.Operation.Name))}, nil
-	case recreationStabilizing:
+	case recreationRecreating:
 		return &action_kit_api.StopResult{Messages: migMessages(action_kit_api.Warn,
-			fmt.Sprintf("Recreation of instances in MIG \"%s/%s\" is still running in GCP; the MIG isn't stable yet. It can't be cancelled and continues after the step.", state.Location, state.MigName))}, nil
+			fmt.Sprintf("Recreation of instances in MIG \"%s/%s\" is still running in GCP%s. It can't be cancelled and continues after the step.", state.Location, state.MigName, stillRecreating(check.pending)))}, nil
 	default:
 		return &action_kit_api.StopResult{Messages: migMessages(action_kit_api.Info, migOutcomeMessage(state))}, nil
 	}
@@ -410,106 +384,131 @@ type recreationProgress int
 const (
 	// recreationRunning means GCP hasn't finished the RecreateInstances operation yet.
 	recreationRunning recreationProgress = iota
-	// recreationStabilizing means the operation is done, but the MIG is still recreating the instances.
-	recreationStabilizing
-	// recreationDone means the MIG is stable again.
+	// recreationRecreating means the operation is done, but the MIG is still recreating instances.
+	recreationRecreating
+	// recreationDone means the recreated instances are running again.
 	recreationDone
 )
 
-// followRecreation looks up the operation once, unless it is already done, and then the MIG once, and returns how
-// far the recreation got. A failed operation is returned as error.
-func (a *migDeleteInstancesAttack) followRecreation(ctx context.Context, state *MigDeleteInstancesState) (recreationProgress, error) {
-	if !state.Operation.Done {
-		op, err := a.lookUpOperation(ctx, state)
-		if err != nil {
-			return recreationRunning, err
+type recreationCheck struct {
+	progress recreationProgress
+	// pending lists the instances still being recreated, if known.
+	pending []utils.RecreatingInstance
+}
+
+// followRecreation reads the operation once, unless it is already done, and then the MIG's instances once, and
+// returns how far the recreation got. A failed operation is returned as error. A failed read is tolerated, see
+// utils.ToleratedReadFailure: the recreation is then reported as not progressed.
+func (a *migDeleteInstancesAttack) followRecreation(ctx context.Context, state *MigDeleteInstancesState) (recreationCheck, error) {
+	unchanged := recreationCheck{progress: recreationRunning}
+	if state.Operation.Done {
+		unchanged.progress = recreationRecreating
+	}
+	tolerate := func(err error) (recreationCheck, error) {
+		if err := utils.ToleratedReadFailure(&state.ReadFailures, err, migTarget(state)); err != nil {
+			return unchanged, err
 		}
+		return unchanged, nil
+	}
+
+	mig, closer, err := a.migReader(ctx, state)
+	if err != nil {
+		return tolerate(extension_kit.ToError(fmt.Sprintf("Failed to create MIG client for project %s", state.ProjectID), err))
+	}
+	defer closer()
+
+	if !state.Operation.Done {
+		op, err := mig.operation(ctx)
+		if err != nil {
+			return tolerate(extension_kit.ToError(fmt.Sprintf("Failed to check operation \"%s\" of MIG \"%s/%s\"", state.Operation.Name, state.Location, state.MigName), err))
+		}
+		state.ReadFailures = 0
 		if !utils.ComputeOperationDone(op) {
-			return recreationRunning, nil
+			return recreationCheck{progress: recreationRunning}, nil
 		}
 		if err := finishMigOperation(state, op); err != nil {
-			return recreationRunning, err
+			return unchanged, err
 		}
 	}
-	stable, err := a.isStable(ctx, state)
+	managed, err := mig.managedInstances(ctx)
 	if err != nil {
-		return recreationStabilizing, err
+		unchanged.progress = recreationRecreating
+		return tolerate(extension_kit.ToError(fmt.Sprintf("Failed to list the instances of MIG \"%s/%s\"", state.Location, state.MigName), err))
 	}
-	if !stable {
-		return recreationStabilizing, nil
+	state.ReadFailures = 0
+	if pending := utils.InstancesStillRecreating(managed, state.Instances); len(pending) > 0 {
+		return recreationCheck{progress: recreationRecreating, pending: pending}, nil
 	}
 	state.Finished = true
-	return recreationDone, nil
+	return recreationCheck{progress: recreationDone}, nil
 }
 
-func (a *migDeleteInstancesAttack) isStable(ctx context.Context, state *MigDeleteInstancesState) (bool, error) {
-	var mig *computepb.InstanceGroupManager
-	var err error
-	switch state.Scope {
-	case "zonal":
-		client, closer, clientErr := a.zonalClientProvider(ctx, state.ProjectID)
-		if clientErr != nil {
-			return false, extension_kit.ToError(fmt.Sprintf("Failed to create MIG client for project %s", state.ProjectID), clientErr)
-		}
-		defer closer()
-		mig, err = client.Get(ctx, &computepb.GetInstanceGroupManagerRequest{
-			Project:              state.ProjectID,
-			Zone:                 state.Location,
-			InstanceGroupManager: state.MigName,
-		})
-	case "regional":
-		client, closer, clientErr := a.regionalClientProvider(ctx, state.ProjectID)
-		if clientErr != nil {
-			return false, extension_kit.ToError(fmt.Sprintf("Failed to create regional MIG client for project %s", state.ProjectID), clientErr)
-		}
-		defer closer()
-		mig, err = client.Get(ctx, &computepb.GetRegionInstanceGroupManagerRequest{
-			Project:              state.ProjectID,
-			Region:               state.Location,
-			InstanceGroupManager: state.MigName,
-		})
-	default:
-		return false, extension_kit.ToError(fmt.Sprintf("unsupported MIG scope %q", state.Scope), nil)
-	}
-	if err != nil {
-		return false, extension_kit.ToError(fmt.Sprintf("Failed to check whether MIG \"%s/%s\" is stable", state.Location, state.MigName), err)
-	}
-	return mig.GetStatus().GetIsStable(), nil
+// migReader reads the operation and the instances of a zonal or regional MIG.
+type migReader interface {
+	operation(ctx context.Context) (*computepb.Operation, error)
+	managedInstances(ctx context.Context) ([]*computepb.ManagedInstance, error)
 }
 
-func (a *migDeleteInstancesAttack) lookUpOperation(ctx context.Context, state *MigDeleteInstancesState) (*computepb.Operation, error) {
-	var op *computepb.Operation
-	var err error
+// migReader returns a reader using one client for all reads, whatever the MIG's scope.
+func (a *migDeleteInstancesAttack) migReader(ctx context.Context, state *MigDeleteInstancesState) (migReader, func(), error) {
 	switch state.Scope {
 	case "zonal":
-		client, closer, clientErr := a.zonalClientProvider(ctx, state.ProjectID)
-		if clientErr != nil {
-			return nil, extension_kit.ToError(fmt.Sprintf("Failed to create MIG client for project %s", state.ProjectID), clientErr)
+		client, closer, err := a.zonalClientProvider(ctx, state.ProjectID)
+		if err != nil {
+			return nil, nil, err
 		}
-		defer closer()
-		op, err = client.GetZoneOperation(ctx, &computepb.GetZoneOperationRequest{
-			Project:   state.Operation.Project,
-			Zone:      state.Operation.Zone,
-			Operation: state.Operation.Name,
-		})
+		return &zonalMigReader{client: client, state: state}, closer, nil
 	case "regional":
-		client, closer, clientErr := a.regionalClientProvider(ctx, state.ProjectID)
-		if clientErr != nil {
-			return nil, extension_kit.ToError(fmt.Sprintf("Failed to create regional MIG client for project %s", state.ProjectID), clientErr)
+		client, closer, err := a.regionalClientProvider(ctx, state.ProjectID)
+		if err != nil {
+			return nil, nil, err
 		}
-		defer closer()
-		op, err = client.GetRegionOperation(ctx, &computepb.GetRegionOperationRequest{
-			Project:   state.Operation.Project,
-			Region:    state.Operation.Region,
-			Operation: state.Operation.Name,
-		})
+		return &regionalMigReader{client: client, state: state}, closer, nil
 	default:
-		return nil, extension_kit.ToError(fmt.Sprintf("unsupported MIG scope %q", state.Scope), nil)
+		return nil, nil, fmt.Errorf("unsupported MIG scope %q", state.Scope)
 	}
-	if err != nil {
-		return nil, extension_kit.ToError(fmt.Sprintf("Failed to check operation \"%s\" of MIG \"%s/%s\"", state.Operation.Name, state.Location, state.MigName), err)
-	}
-	return op, nil
+}
+
+type zonalMigReader struct {
+	client zonalMigApi
+	state  *MigDeleteInstancesState
+}
+
+func (r *zonalMigReader) operation(ctx context.Context) (*computepb.Operation, error) {
+	return r.client.GetZoneOperation(ctx, &computepb.GetZoneOperationRequest{
+		Project:   r.state.Operation.Project,
+		Zone:      r.state.Operation.Zone,
+		Operation: r.state.Operation.Name,
+	})
+}
+
+func (r *zonalMigReader) managedInstances(ctx context.Context) ([]*computepb.ManagedInstance, error) {
+	return r.client.ListManagedInstances(ctx, &computepb.ListManagedInstancesInstanceGroupManagersRequest{
+		Project:              r.state.ProjectID,
+		Zone:                 r.state.Location,
+		InstanceGroupManager: r.state.MigName,
+	})
+}
+
+type regionalMigReader struct {
+	client regionalMigApi
+	state  *MigDeleteInstancesState
+}
+
+func (r *regionalMigReader) operation(ctx context.Context) (*computepb.Operation, error) {
+	return r.client.GetRegionOperation(ctx, &computepb.GetRegionOperationRequest{
+		Project:   r.state.Operation.Project,
+		Region:    r.state.Operation.Region,
+		Operation: r.state.Operation.Name,
+	})
+}
+
+func (r *regionalMigReader) managedInstances(ctx context.Context) ([]*computepb.ManagedInstance, error) {
+	return r.client.ListManagedInstances(ctx, &computepb.ListManagedInstancesRegionInstanceGroupManagersRequest{
+		Project:              r.state.ProjectID,
+		Region:               r.state.Location,
+		InstanceGroupManager: r.state.MigName,
+	})
 }
 
 // finishMigOperation marks the operation as done and returns its error, if GCP reported one; a failure ends the step.
@@ -522,8 +521,20 @@ func finishMigOperation(state *MigDeleteInstancesState, op *computepb.Operation)
 	return nil
 }
 
+func migTarget(state *MigDeleteInstancesState) string {
+	return fmt.Sprintf("MIG %s/%s/%s, operation %s", state.ProjectID, state.Location, state.MigName, state.Operation.Name)
+}
+
+// stillRecreating names the instances still being recreated for a message, if they are known.
+func stillRecreating(pending []utils.RecreatingInstance) string {
+	if len(pending) == 0 {
+		return ""
+	}
+	return "; still being recreated: " + utils.DescribeRecreatingInstances(pending)
+}
+
 func migOutcomeMessage(state *MigDeleteInstancesState) string {
-	return fmt.Sprintf("MIG \"%s/%s\" recreated %d instance(s) and is stable again.", state.Location, state.MigName, len(state.Instances))
+	return fmt.Sprintf("MIG \"%s/%s\" recreated %d instance(s).", state.Location, state.MigName, len(state.Instances))
 }
 
 func migMessages(level action_kit_api.MessageLevel, message string) *action_kit_api.Messages {

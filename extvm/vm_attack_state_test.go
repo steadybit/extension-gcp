@@ -370,17 +370,60 @@ func TestGcpVirtualMachineStateAction_StatusWhenFailed(t *testing.T) {
 	assert.True(t, state.Operation.Done)
 }
 
-func TestGcpVirtualMachineStateAction_StatusWhenLookupFails(t *testing.T) {
+func TestGcpVirtualMachineStateAction_StatusToleratesTransientLookupFailures(t *testing.T) {
 	// Given
 	api := new(gcpClientApiMock)
-	expectOperationLookup(api, nil, errors.New("unavailable"))
+	api.On("GetZoneOperation", mock.Anything, mock.Anything).Return(nil, errors.New("unavailable")).Twice()
+	expectOperationLookup(api, runningOperation(), nil)
+	api.On("GetZoneOperation", mock.Anything, mock.Anything).Return(nil, errors.New("unavailable")).Times(3)
+	action := vmActionWith(api)
+	state := startedVmState("reset")
 
-	// When
-	_, err := vmActionWith(api).Status(context.Background(), startedVmState("reset"))
+	// When two lookups fail in a row, the step goes on.
+	for i := 1; i <= 2; i++ {
+		result, err := action.Status(context.Background(), state)
+		require.NoError(t, err)
+		assert.False(t, result.Completed)
+		assert.Equal(t, i, state.ReadFailures)
+	}
 
-	// Then
+	// A successful lookup resets the count.
+	result, err := action.Status(context.Background(), state)
+	require.NoError(t, err)
+	assert.False(t, result.Completed)
+	assert.Equal(t, 0, state.ReadFailures)
+
+	// The third failure in a row is reported.
+	_, err = action.Status(context.Background(), state)
+	require.NoError(t, err)
+	_, err = action.Status(context.Background(), state)
+	require.NoError(t, err)
+	_, err = action.Status(context.Background(), state)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "Failed to check operation \"operation-1\" of instance \"my-vm\"")
+	api.AssertExpectations(t)
+}
+
+func TestGcpVirtualMachineStateAction_StopTreatsLookupFailureAsRunning(t *testing.T) {
+	api := new(gcpClientApiMock)
+	api.On("GetZoneOperation", mock.Anything, mock.Anything).Return(nil, errors.New("unavailable")).Once()
+
+	result, err := vmActionWith(api).Stop(context.Background(), startedVmState("stop"))
+
+	require.NoError(t, err)
+	assert.Equal(t, action_kit_api.Warn, *(*result.Messages)[0].Level)
+	assert.Contains(t, (*result.Messages)[0].Message, "is still running in GCP")
+}
+
+func TestGcpVirtualMachineStateAction_StopReportsThirdLookupFailure(t *testing.T) {
+	api := new(gcpClientApiMock)
+	api.On("GetZoneOperation", mock.Anything, mock.Anything).Return(nil, errors.New("unavailable")).Once()
+	state := startedVmState("stop")
+	state.ReadFailures = 2
+
+	_, err := vmActionWith(api).Stop(context.Background(), state)
+
+	require.Error(t, err)
 }
 
 func TestGcpVirtualMachineStateAction_StopWhenAlreadyDone(t *testing.T) {

@@ -29,6 +29,8 @@ type CloudSqlFailoverState struct {
 	OperationName string
 	// OperationDone is set once the operation's outcome was reported.
 	OperationDone bool
+	// ReadFailures counts the failed lookups of the operation in a row, see utils.ToleratedReadFailure.
+	ReadFailures int
 }
 
 // cloudSqlApi is the part of the Cloud SQL Admin API the failover attack uses.
@@ -169,8 +171,12 @@ func (a *cloudSqlFailoverAttack) Status(ctx context.Context, state *CloudSqlFail
 	}
 	op, err := a.lookUpOperation(ctx, state)
 	if err != nil {
-		return nil, err
+		if err := utils.ToleratedReadFailure(&state.ReadFailures, err, sqlTarget(state)); err != nil {
+			return nil, err
+		}
+		return &action_kit_api.StatusResult{Completed: false}, nil
 	}
+	state.ReadFailures = 0
 	if op.Status != sqlOperationDone {
 		return &action_kit_api.StatusResult{Completed: false}, nil
 	}
@@ -188,7 +194,11 @@ func (a *cloudSqlFailoverAttack) Stop(ctx context.Context, state *CloudSqlFailov
 	}
 	op, err := a.lookUpOperation(ctx, state)
 	if err != nil {
-		return nil, err
+		if err := utils.ToleratedReadFailure(&state.ReadFailures, err, sqlTarget(state)); err != nil {
+			return nil, err
+		}
+		// Treated as still running.
+		op = &sqladmin.Operation{}
 	}
 	if op.Status != sqlOperationDone {
 		return &action_kit_api.StopResult{Messages: sqlMessages(action_kit_api.Warn,
@@ -228,6 +238,10 @@ func finishSqlOperation(state *CloudSqlFailoverState, op *sqladmin.Operation) er
 		return extension_kit.ToError(fmt.Sprintf("Failover of Cloud SQL instance \"%s\" failed in GCP (operation \"%s\")", state.InstanceName, state.OperationName), errors.New(strings.Join(parts, "; ")))
 	}
 	return nil
+}
+
+func sqlTarget(state *CloudSqlFailoverState) string {
+	return fmt.Sprintf("Cloud SQL instance %s/%s, operation %s", state.ProjectID, state.InstanceName, state.OperationName)
 }
 
 func sqlOutcomeMessage(state *CloudSqlFailoverState) string {

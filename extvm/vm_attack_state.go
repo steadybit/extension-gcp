@@ -35,6 +35,8 @@ type VirtualMachineStateChangeState struct {
 	Action    string
 	// Operation is the zonal operation GCP started for the state change; the step ends once it is done.
 	Operation utils.ComputeOperation
+	// ReadFailures counts the failed lookups of the operation in a row, see utils.ToleratedReadFailure.
+	ReadFailures int
 }
 
 type virtualMachineStateChangeApi interface {
@@ -214,8 +216,12 @@ func (e *virtualMachineStateAction) Status(ctx context.Context, state *VirtualMa
 	}
 	change, op, err := e.lookUpOperation(ctx, state)
 	if err != nil {
-		return nil, err
+		if err := utils.ToleratedReadFailure(&state.ReadFailures, err, vmTarget(state)); err != nil {
+			return nil, err
+		}
+		return &action_kit_api.StatusResult{Completed: false}, nil
 	}
+	state.ReadFailures = 0
 	if !utils.ComputeOperationDone(op) {
 		return &action_kit_api.StatusResult{Completed: false}, nil
 	}
@@ -233,7 +239,11 @@ func (e *virtualMachineStateAction) Stop(ctx context.Context, state *VirtualMach
 	}
 	change, op, err := e.lookUpOperation(ctx, state)
 	if err != nil {
-		return nil, err
+		if err := utils.ToleratedReadFailure(&state.ReadFailures, err, vmTarget(state)); err != nil {
+			return nil, err
+		}
+		// Treated as still running.
+		op = nil
 	}
 	if !utils.ComputeOperationDone(op) {
 		return &action_kit_api.StopResult{Messages: vmMessages(action_kit_api.Warn,
@@ -273,6 +283,10 @@ func finishVmOperation(state *VirtualMachineStateChangeState, change vmStateChan
 		return extension_kit.ToError(fmt.Sprintf("%s of instance \"%s\" failed in GCP (operation \"%s\")", change.label, state.VmName, state.Operation.Name), err)
 	}
 	return nil
+}
+
+func vmTarget(state *VirtualMachineStateChangeState) string {
+	return fmt.Sprintf("instance %s/%s/%s, operation %s", state.ProjectId, state.Zone, state.VmName, state.Operation.Name)
 }
 
 func vmOutcomeMessage(state *VirtualMachineStateChangeState, change vmStateChange) string {

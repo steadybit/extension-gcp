@@ -340,15 +340,35 @@ func TestNatDisassociate_Status_Failed(t *testing.T) {
 	assert.Equal(t, "RESOURCE_NOT_READY: the router is being updated", *extensionError.Detail)
 }
 
-func TestNatDisassociate_Status_LookupFails(t *testing.T) {
+func TestNatDisassociate_Status_ToleratesTransientLookupFailures(t *testing.T) {
 	api := new(routersApiMock)
-	api.On("GetRegionOperation", mock.Anything, mock.Anything).Return(nil, errors.New("unavailable")).Once()
+	api.On("GetRegionOperation", mock.Anything, mock.Anything).Return(nil, errors.New("unavailable")).Twice()
+	expectNatLookup(api, natOperation("op-remove", computepb.Operation_RUNNING))
+	api.On("GetRegionOperation", mock.Anything, mock.Anything).Return(nil, errors.New("unavailable")).Times(3)
+	attack := natAttackWith(api)
+	state := startedNatState(t)
 
-	_, err := natAttackWith(api).Status(context.Background(), startedNatState(t))
+	for i := 1; i <= 2; i++ {
+		result, err := attack.Status(context.Background(), state)
+		require.NoError(t, err)
+		assert.False(t, result.Completed)
+		assert.Equal(t, i, state.ReadFailures)
+	}
+	_, err := attack.Status(context.Background(), state)
+	require.NoError(t, err)
+	assert.Equal(t, 0, state.ReadFailures)
 
+	_, err = attack.Status(context.Background(), state)
+	require.NoError(t, err)
+	_, err = attack.Status(context.Background(), state)
+	require.NoError(t, err)
+	_, err = attack.Status(context.Background(), state)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "Failed to check operation \"op-remove\" of Cloud NAT \"main-router/main-nat\"")
+	api.AssertExpectations(t)
 }
+
+const natRestored = "Cloud NAT \"main-router/main-nat\" restored (NATs every subnetwork in the region)."
 
 func TestNatDisassociate_Stop_RestoreCompletes(t *testing.T) {
 	// Given
@@ -364,7 +384,37 @@ func TestNatDisassociate_Stop_RestoreCompletes(t *testing.T) {
 	// Then
 	require.NoError(t, err)
 	assert.Equal(t, action_kit_api.Info, *(*result.Messages)[0].Level)
-	assert.Equal(t, "Cloud NAT \"main-router/main-nat\" restored (NATs every subnetwork in the region).", (*result.Messages)[0].Message)
+	assert.Equal(t, natRestored, (*result.Messages)[0].Message)
+	api.AssertExpectations(t)
+}
+
+func TestNatDisassociate_Stop_WaitToleratesLookupFailures(t *testing.T) {
+	api := new(routersApiMock)
+	expectRouter(api, routerWith())
+	expectPatch(api, []string{"main-nat"}, natOperation("op-restore", computepb.Operation_RUNNING))
+	api.On("GetRegionOperation", mock.Anything, mock.Anything).Return(nil, errors.New("unavailable")).Once()
+	expectNatLookup(api, natOperation("op-restore", computepb.Operation_DONE))
+
+	result, err := natAttackWith(api).Stop(context.Background(), startedNatState(t))
+
+	require.NoError(t, err)
+	assert.Equal(t, natRestored, (*result.Messages)[0].Message)
+	api.AssertExpectations(t)
+}
+
+func TestNatDisassociate_Stop_WaitLimitStartsAfterTheRequest(t *testing.T) {
+	// Given a patch request that takes longer than the wait limit
+	api := new(routersApiMock)
+	expectRouter(api, routerWith())
+	api.On("Patch", mock.Anything, mock.Anything).After(300*time.Millisecond).Return(natOperation("op-restore", computepb.Operation_RUNNING), nil).Once()
+	expectNatLookup(api, natOperation("op-restore", computepb.Operation_DONE))
+
+	// When
+	result, err := natAttackWith(api).Stop(context.Background(), startedNatState(t))
+
+	// Then the wait still follows the operation
+	require.NoError(t, err)
+	assert.Equal(t, natRestored, (*result.Messages)[0].Message)
 	api.AssertExpectations(t)
 }
 
@@ -382,23 +432,54 @@ func TestNatDisassociate_Stop_RestoreFails(t *testing.T) {
 	assert.Contains(t, err.Error(), "RESOURCE_NOT_READY: the router is being updated")
 }
 
-func TestNatDisassociate_Stop_RestoreStillRunning(t *testing.T) {
+func TestNatDisassociate_Stop_RestoreStillRunningIsAnError(t *testing.T) {
 	// Given
 	api := new(routersApiMock)
 	expectRouter(api, routerWith("main-nat"))
 	expectPatch(api, []string{"main-nat"}, natOperation("op-restore", computepb.Operation_RUNNING))
 	api.On("GetRegionOperation", mock.Anything, mock.Anything).Return(natOperation("op-restore", computepb.Operation_RUNNING), nil)
-	attack := natAttackWith(api)
 
 	// When
 	started := time.Now()
-	result, err := attack.Stop(context.Background(), startedNatState(t))
+	result, err := natAttackWith(api).Stop(context.Background(), startedNatState(t))
 
 	// Then
-	require.NoError(t, err)
 	assert.Less(t, time.Since(started), 2*time.Second)
-	assert.Equal(t, action_kit_api.Warn, *(*result.Messages)[0].Level)
-	assert.Equal(t, "Restore of Cloud NAT \"main-router/main-nat\" is still running in GCP (operation \"op-restore\"). Check in GCP that it completes.", (*result.Messages)[0].Message)
+	assert.Nil(t, result)
+	require.Error(t, err)
+	var extensionError extension_kit.ExtensionError
+	require.ErrorAs(t, err, &extensionError)
+	assert.Equal(t, "Restore of Cloud NAT \"main-router/main-nat\" is still running in GCP", extensionError.Title)
+	assert.Equal(t, "operation \"op-restore\" isn't done after waiting 200ms", *extensionError.Detail)
+}
+
+func TestNatDisassociate_Stop_RetryWhileEarlierRestorePending(t *testing.T) {
+	// The earlier patch hasn't been applied yet, so GCP rejects the new one.
+	api := new(routersApiMock)
+	expectRouter(api, routerWith())
+	api.On("Patch", mock.Anything, mock.Anything).Return(nil, errors.New("googleapi: Error 400: The resource 'main-router' is not ready, resourceNotReady")).Once()
+
+	result, err := natAttackWith(api).Stop(context.Background(), startedNatState(t))
+
+	assert.Nil(t, result)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "Failed to restore Cloud NAT main-router/main-nat")
+	assert.Contains(t, err.Error(), "resourceNotReady")
+}
+
+func TestNatDisassociate_Stop_RetryAfterEarlierRestoreCompleted(t *testing.T) {
+	// The router already has the NAT as snapshotted: nothing to patch.
+	api := new(routersApiMock)
+	state := startedNatState(t)
+	restored := &computepb.RouterNat{}
+	require.NoError(t, proto.Unmarshal(state.NatSnapshot, restored))
+	expectRouter(api, &computepb.Router{Name: ptr("main-router"), Nats: []*computepb.RouterNat{{Name: ptr("other-nat")}, restored}})
+
+	result, err := natAttackWith(api).Stop(context.Background(), state)
+
+	require.NoError(t, err)
+	assert.Equal(t, natRestored, (*result.Messages)[0].Message)
+	api.AssertNotCalled(t, "Patch", mock.Anything, mock.Anything)
 }
 
 func TestNatDisassociate_Stop_RequestFails(t *testing.T) {

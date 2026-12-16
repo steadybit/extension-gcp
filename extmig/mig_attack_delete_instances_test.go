@@ -9,7 +9,6 @@ import (
 	"errors"
 	"testing"
 
-	compute "cloud.google.com/go/compute/apiv1"
 	"cloud.google.com/go/compute/apiv1/computepb"
 	"github.com/steadybit/action-kit/go/action_kit_api/v2"
 	"github.com/steadybit/extension-gcp/utils"
@@ -108,8 +107,10 @@ type zonalMigApiMock struct {
 	mock.Mock
 }
 
-func (m *zonalMigApiMock) ListManagedInstances(_ context.Context, _ *computepb.ListManagedInstancesInstanceGroupManagersRequest, _ ...gaxOpt) *compute.ManagedInstanceIterator {
-	return nil
+func (m *zonalMigApiMock) ListManagedInstances(ctx context.Context, req *computepb.ListManagedInstancesInstanceGroupManagersRequest, _ ...gaxOpt) ([]*computepb.ManagedInstance, error) {
+	args := m.Called(ctx, req)
+	managed, _ := args.Get(0).([]*computepb.ManagedInstance)
+	return managed, args.Error(1)
 }
 
 func (m *zonalMigApiMock) RecreateInstances(ctx context.Context, req *computepb.RecreateInstancesInstanceGroupManagerRequest, _ ...gaxOpt) (*computepb.Operation, error) {
@@ -124,18 +125,14 @@ func (m *zonalMigApiMock) GetZoneOperation(ctx context.Context, req *computepb.G
 	return op, args.Error(1)
 }
 
-func (m *zonalMigApiMock) Get(ctx context.Context, req *computepb.GetInstanceGroupManagerRequest, _ ...gaxOpt) (*computepb.InstanceGroupManager, error) {
-	args := m.Called(ctx, req)
-	mig, _ := args.Get(0).(*computepb.InstanceGroupManager)
-	return mig, args.Error(1)
-}
-
 type regionalMigApiMock struct {
 	mock.Mock
 }
 
-func (m *regionalMigApiMock) ListManagedInstances(_ context.Context, _ *computepb.ListManagedInstancesRegionInstanceGroupManagersRequest, _ ...gaxOpt) *compute.ManagedInstanceIterator {
-	return nil
+func (m *regionalMigApiMock) ListManagedInstances(ctx context.Context, req *computepb.ListManagedInstancesRegionInstanceGroupManagersRequest, _ ...gaxOpt) ([]*computepb.ManagedInstance, error) {
+	args := m.Called(ctx, req)
+	managed, _ := args.Get(0).([]*computepb.ManagedInstance)
+	return managed, args.Error(1)
 }
 
 func (m *regionalMigApiMock) RecreateInstances(ctx context.Context, req *computepb.RecreateInstancesRegionInstanceGroupManagerRequest, _ ...gaxOpt) (*computepb.Operation, error) {
@@ -150,12 +147,6 @@ func (m *regionalMigApiMock) GetRegionOperation(ctx context.Context, req *comput
 	return op, args.Error(1)
 }
 
-func (m *regionalMigApiMock) Get(ctx context.Context, req *computepb.GetRegionInstanceGroupManagerRequest, _ ...gaxOpt) (*computepb.InstanceGroupManager, error) {
-	args := m.Called(ctx, req)
-	mig, _ := args.Get(0).(*computepb.InstanceGroupManager)
-	return mig, args.Error(1)
-}
-
 func migOperation(status computepb.Operation_Status) *computepb.Operation {
 	return &computepb.Operation{Name: extutil.Ptr("operation-1"), Status: status.Enum()}
 }
@@ -166,8 +157,10 @@ func failedMigOperation() *computepb.Operation {
 	return op
 }
 
-func migWithStability(stable bool) *computepb.InstanceGroupManager {
-	return &computepb.InstanceGroupManager{Name: extutil.Ptr("web"), Status: &computepb.InstanceGroupManagerStatus{IsStable: extutil.Ptr(stable)}}
+const instancePrefix = "https://www.googleapis.com/compute/v1/projects/proj-a/zones/europe-west1-a/instances/"
+
+func managedInstance(name, action, status string) *computepb.ManagedInstance {
+	return &computepb.ManagedInstance{Instance: extutil.Ptr(instancePrefix + name), CurrentAction: extutil.Ptr(action), InstanceStatus: extutil.Ptr(status)}
 }
 
 func migAttackWith(zonal *zonalMigApiMock, regional *regionalMigApiMock) *migDeleteInstancesAttack {
@@ -182,22 +175,41 @@ func migAttackWith(zonal *zonalMigApiMock, regional *regionalMigApiMock) *migDel
 }
 
 func zonalMigState() *MigDeleteInstancesState {
-	return &MigDeleteInstancesState{ProjectID: "proj-a", Scope: "zonal", Location: "europe-west1-a", MigName: "web", Instances: []string{"vm-1", "vm-2"}}
+	return &MigDeleteInstancesState{ProjectID: "proj-a", Scope: "zonal", Location: "europe-west1-a", MigName: "web", Instances: []string{instancePrefix + "vm-1", instancePrefix + "vm-2"}}
 }
 
 func regionalMigState() *MigDeleteInstancesState {
-	return &MigDeleteInstancesState{ProjectID: "proj-a", Scope: "regional", Location: "europe-west1", MigName: "web", Instances: []string{"vm-1"}}
+	return &MigDeleteInstancesState{ProjectID: "proj-a", Scope: "regional", Location: "europe-west1", MigName: "web", Instances: []string{instancePrefix + "vm-1"}}
 }
 
 const zonalMigRequested = "Recreation of 2 instance(s) in MIG \"europe-west1-a/web\" requested; waiting for GCP to recreate them. The MIG's target size is preserved."
-const zonalMigRecreated = "MIG \"europe-west1-a/web\" recreated 2 instance(s) and is stable again."
+const zonalMigRecreated = "MIG \"europe-west1-a/web\" recreated 2 instance(s)."
+
+func TestMigDelete_Prepare_SamplesRunningInstances(t *testing.T) {
+	zonal := new(zonalMigApiMock)
+	zonal.On("ListManagedInstances", mock.Anything, mock.MatchedBy(func(req *computepb.ListManagedInstancesInstanceGroupManagersRequest) bool {
+		return req.Project == "proj-a" && req.Zone == "europe-west1-a" && req.InstanceGroupManager == "web"
+	})).Return([]*computepb.ManagedInstance{
+		managedInstance("vm-1", "NONE", "RUNNING"),
+		managedInstance("vm-2", "NONE", "RUNNING"),
+		managedInstance("vm-3", "CREATING", "STAGING"),
+	}, nil)
+	attack := migAttackWith(zonal, nil)
+	attack.rng = func(n int) []int { return []int{1, 0} }
+	state := MigDeleteInstancesState{}
+
+	_, err := attack.Prepare(context.Background(), &state, migPrepareReq(validMigTargetAttrs, map[string]interface{}{"percentage": 50}))
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{instancePrefix + "vm-2"}, state.Instances)
+}
 
 func TestMigDelete_Start_Zonal(t *testing.T) {
 	// Given
 	zonal := new(zonalMigApiMock)
 	zonal.On("RecreateInstances", mock.Anything, mock.MatchedBy(func(req *computepb.RecreateInstancesInstanceGroupManagerRequest) bool {
 		return req.Project == "proj-a" && req.Zone == "europe-west1-a" && req.InstanceGroupManager == "web" &&
-			assert.ObjectsAreEqual([]string{"vm-1", "vm-2"}, req.InstanceGroupManagersRecreateInstancesRequestResource.Instances)
+			assert.ObjectsAreEqual(zonalMigState().Instances, req.InstanceGroupManagersRecreateInstancesRequestResource.Instances)
 	})).Return(migOperation(computepb.Operation_RUNNING), nil)
 	state := zonalMigState()
 
@@ -239,7 +251,7 @@ func TestMigDelete_Start_OperationAlreadyDone(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, zonalMigRequested, (*result.Messages)[0].Message)
 	assert.True(t, state.Operation.Done)
-	assert.False(t, state.Finished, "the step still waits for the MIG to be stable")
+	assert.False(t, state.Finished, "the step still waits for the instances")
 }
 
 func TestMigDelete_Start_OperationAlreadyFailed(t *testing.T) {
@@ -269,7 +281,7 @@ func startedZonalMigState() *MigDeleteInstancesState {
 	return state
 }
 
-func stabilizingZonalMigState() *MigDeleteInstancesState {
+func recreatingZonalMigState() *MigDeleteInstancesState {
 	state := startedZonalMigState()
 	state.Operation.Done = true
 	return state
@@ -287,10 +299,17 @@ func expectZonalLookup(zonal *zonalMigApiMock, op *computepb.Operation) {
 	})).Return(op, nil).Once()
 }
 
-func expectZonalMig(zonal *zonalMigApiMock, stable bool) {
-	zonal.On("Get", mock.Anything, mock.MatchedBy(func(req *computepb.GetInstanceGroupManagerRequest) bool {
+func expectZonalInstances(zonal *zonalMigApiMock, managed ...*computepb.ManagedInstance) {
+	zonal.On("ListManagedInstances", mock.Anything, mock.MatchedBy(func(req *computepb.ListManagedInstancesInstanceGroupManagersRequest) bool {
 		return req.Project == "proj-a" && req.Zone == "europe-west1-a" && req.InstanceGroupManager == "web"
-	})).Return(migWithStability(stable), nil).Once()
+	})).Return(managed, nil).Once()
+}
+
+func countingMigAttack(zonal *zonalMigApiMock, created *int) *migDeleteInstancesAttack {
+	return &migDeleteInstancesAttack{zonalClientProvider: func(ctx context.Context, projectID string) (zonalMigApi, func(), error) {
+		*created++
+		return zonal, func() {}, nil
+	}}
 }
 
 func TestMigDelete_Status_OperationRunning(t *testing.T) {
@@ -303,29 +322,32 @@ func TestMigDelete_Status_OperationRunning(t *testing.T) {
 	assert.False(t, result.Completed)
 	assert.Nil(t, result.Messages)
 	zonal.AssertExpectations(t)
-	zonal.AssertNotCalled(t, "Get", mock.Anything, mock.Anything)
+	zonal.AssertNotCalled(t, "ListManagedInstances", mock.Anything, mock.Anything)
 }
 
-func TestMigDelete_Status_OperationDoneMigNotStable(t *testing.T) {
+func TestMigDelete_Status_OperationDoneInstancesStillRecreating(t *testing.T) {
 	zonal := new(zonalMigApiMock)
 	expectZonalLookup(zonal, migOperation(computepb.Operation_DONE))
-	expectZonalMig(zonal, false)
+	expectZonalInstances(zonal, managedInstance("vm-1", "RECREATING", "RUNNING"), managedInstance("vm-2", "NONE", "RUNNING"), managedInstance("vm-3", "NONE", "RUNNING"))
 	state := startedZonalMigState()
+	created := 0
 
-	result, err := migAttackWith(zonal, nil).Status(context.Background(), state)
+	result, err := countingMigAttack(zonal, &created).Status(context.Background(), state)
 
 	require.NoError(t, err)
 	assert.False(t, result.Completed)
 	assert.Nil(t, result.Messages)
 	assert.True(t, state.Operation.Done)
 	assert.False(t, state.Finished)
+	assert.Equal(t, 1, created, "one client for both reads")
 	zonal.AssertExpectations(t)
 }
 
-func TestMigDelete_Status_MigStable(t *testing.T) {
+func TestMigDelete_Status_InstancesRecreated(t *testing.T) {
 	zonal := new(zonalMigApiMock)
-	expectZonalMig(zonal, true)
-	state := stabilizingZonalMigState()
+	// Another instance of the MIG that isn't done doesn't hold up the step.
+	expectZonalInstances(zonal, managedInstance("vm-1", "NONE", "RUNNING"), managedInstance("vm-2", "NONE", "RUNNING"), managedInstance("vm-3", "REFRESHING", "RUNNING"))
+	state := recreatingZonalMigState()
 
 	result, err := migAttackWith(zonal, nil).Status(context.Background(), state)
 
@@ -335,7 +357,7 @@ func TestMigDelete_Status_MigStable(t *testing.T) {
 	assert.True(t, state.Finished)
 	zonal.AssertNotCalled(t, "GetZoneOperation", mock.Anything, mock.Anything)
 
-	// A later status looks up nothing.
+	// A later status reads nothing.
 	result, err = migAttackWith(zonal, nil).Status(context.Background(), state)
 	require.NoError(t, err)
 	assert.True(t, result.Completed)
@@ -343,20 +365,37 @@ func TestMigDelete_Status_MigStable(t *testing.T) {
 	zonal.AssertExpectations(t)
 }
 
-func TestMigDelete_Status_RegionalStable(t *testing.T) {
+func TestMigDelete_Status_InstanceNotRunningOrMissing(t *testing.T) {
+	for name, managed := range map[string][]*computepb.ManagedInstance{
+		"missing":     {managedInstance("vm-1", "NONE", "RUNNING")},
+		"not running": {managedInstance("vm-1", "NONE", "RUNNING"), managedInstance("vm-2", "NONE", "STAGING")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			zonal := new(zonalMigApiMock)
+			expectZonalInstances(zonal, managed...)
+
+			result, err := migAttackWith(zonal, nil).Status(context.Background(), recreatingZonalMigState())
+
+			require.NoError(t, err)
+			assert.False(t, result.Completed)
+		})
+	}
+}
+
+func TestMigDelete_Status_RegionalRecreated(t *testing.T) {
 	regional := new(regionalMigApiMock)
 	regional.On("GetRegionOperation", mock.Anything, mock.MatchedBy(func(req *computepb.GetRegionOperationRequest) bool {
 		return req.Project == "proj-a" && req.Region == "europe-west1" && req.Operation == "operation-1"
 	})).Return(migOperation(computepb.Operation_DONE), nil).Once()
-	regional.On("Get", mock.Anything, mock.MatchedBy(func(req *computepb.GetRegionInstanceGroupManagerRequest) bool {
+	regional.On("ListManagedInstances", mock.Anything, mock.MatchedBy(func(req *computepb.ListManagedInstancesRegionInstanceGroupManagersRequest) bool {
 		return req.Project == "proj-a" && req.Region == "europe-west1" && req.InstanceGroupManager == "web"
-	})).Return(migWithStability(true), nil).Once()
+	})).Return([]*computepb.ManagedInstance{managedInstance("vm-1", "NONE", "RUNNING")}, nil).Once()
 
 	result, err := migAttackWith(nil, regional).Status(context.Background(), startedRegionalMigState())
 
 	require.NoError(t, err)
 	assert.True(t, result.Completed)
-	assert.Equal(t, "MIG \"europe-west1/web\" recreated 1 instance(s) and is stable again.", (*result.Messages)[0].Message)
+	assert.Equal(t, "MIG \"europe-west1/web\" recreated 1 instance(s).", (*result.Messages)[0].Message)
 	regional.AssertExpectations(t)
 }
 
@@ -374,32 +413,42 @@ func TestMigDelete_Status_Failed(t *testing.T) {
 	assert.Equal(t, "Recreation of instances in MIG \"europe-west1/web\" failed in GCP (operation \"operation-1\")", extensionError.Title)
 	assert.Equal(t, "RESOURCE_NOT_READY: the MIG is being updated", *extensionError.Detail)
 	assert.True(t, state.Finished)
-	regional.AssertNotCalled(t, "Get", mock.Anything, mock.Anything)
+	regional.AssertNotCalled(t, "ListManagedInstances", mock.Anything, mock.Anything)
 }
 
-func TestMigDelete_Status_LookupFails(t *testing.T) {
+func TestMigDelete_Status_ToleratesTransientReadFailures(t *testing.T) {
 	zonal := new(zonalMigApiMock)
 	zonal.On("GetZoneOperation", mock.Anything, mock.Anything).Return(nil, errors.New("unavailable")).Once()
+	expectZonalLookup(zonal, migOperation(computepb.Operation_DONE))
+	zonal.On("ListManagedInstances", mock.Anything, mock.Anything).Return(nil, errors.New("unavailable")).Times(3)
+	attack := migAttackWith(zonal, nil)
+	state := startedZonalMigState()
 
-	_, err := migAttackWith(zonal, nil).Status(context.Background(), startedZonalMigState())
+	// The operation read fails once: the step goes on.
+	result, err := attack.Status(context.Background(), state)
+	require.NoError(t, err)
+	assert.False(t, result.Completed)
+	assert.Equal(t, 1, state.ReadFailures)
 
+	// The operation read succeeds (reset), then the instance list fails: 1st failure.
+	result, err = attack.Status(context.Background(), state)
+	require.NoError(t, err)
+	assert.False(t, result.Completed)
+	assert.True(t, state.Operation.Done)
+	assert.Equal(t, 1, state.ReadFailures)
+
+	// 2nd failure in a row is tolerated, the 3rd is reported.
+	_, err = attack.Status(context.Background(), state)
+	require.NoError(t, err)
+	_, err = attack.Status(context.Background(), state)
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "Failed to check operation \"operation-1\" of MIG \"europe-west1-a/web\"")
-}
-
-func TestMigDelete_Status_MigLookupFails(t *testing.T) {
-	zonal := new(zonalMigApiMock)
-	zonal.On("Get", mock.Anything, mock.Anything).Return(nil, errors.New("unavailable")).Once()
-
-	_, err := migAttackWith(zonal, nil).Status(context.Background(), stabilizingZonalMigState())
-
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "Failed to check whether MIG \"europe-west1-a/web\" is stable")
+	assert.Contains(t, err.Error(), "Failed to list the instances of MIG \"europe-west1-a/web\"")
+	zonal.AssertExpectations(t)
 }
 
 func TestMigDelete_Stop_AlreadyFinished(t *testing.T) {
 	zonal := new(zonalMigApiMock)
-	state := stabilizingZonalMigState()
+	state := recreatingZonalMigState()
 	state.Finished = true
 
 	result, err := migAttackWith(zonal, nil).Stop(context.Background(), state)
@@ -407,7 +456,7 @@ func TestMigDelete_Stop_AlreadyFinished(t *testing.T) {
 	require.NoError(t, err)
 	assert.Nil(t, result)
 	zonal.AssertNotCalled(t, "GetZoneOperation", mock.Anything, mock.Anything)
-	zonal.AssertNotCalled(t, "Get", mock.Anything, mock.Anything)
+	zonal.AssertNotCalled(t, "ListManagedInstances", mock.Anything, mock.Anything)
 }
 
 func TestMigDelete_Stop_NotStarted(t *testing.T) {
@@ -429,23 +478,34 @@ func TestMigDelete_Stop_OperationRunning(t *testing.T) {
 	zonal.AssertNotCalled(t, "RecreateInstances", mock.Anything, mock.Anything)
 }
 
-func TestMigDelete_Stop_MigNotStable(t *testing.T) {
+func TestMigDelete_Stop_InstancesStillRecreating(t *testing.T) {
 	zonal := new(zonalMigApiMock)
-	expectZonalMig(zonal, false)
+	expectZonalInstances(zonal, managedInstance("vm-1", "RECREATING", "STOPPING"))
 
-	result, err := migAttackWith(zonal, nil).Stop(context.Background(), stabilizingZonalMigState())
+	result, err := migAttackWith(zonal, nil).Stop(context.Background(), recreatingZonalMigState())
 
 	require.NoError(t, err)
 	assert.Equal(t, action_kit_api.Warn, *(*result.Messages)[0].Level)
-	assert.Equal(t, "Recreation of instances in MIG \"europe-west1-a/web\" is still running in GCP; the MIG isn't stable yet. It can't be cancelled and continues after the step.", (*result.Messages)[0].Message)
+	assert.Equal(t, "Recreation of instances in MIG \"europe-west1-a/web\" is still running in GCP; still being recreated: \"vm-1\" (RECREATING), \"vm-2\" (not listed). It can't be cancelled and continues after the step.", (*result.Messages)[0].Message)
 	zonal.AssertNotCalled(t, "GetZoneOperation", mock.Anything, mock.Anything)
 	zonal.AssertNotCalled(t, "RecreateInstances", mock.Anything, mock.Anything)
 }
 
-func TestMigDelete_Stop_StableMeanwhile(t *testing.T) {
+func TestMigDelete_Stop_ReadFailureTreatedAsRunning(t *testing.T) {
+	zonal := new(zonalMigApiMock)
+	zonal.On("ListManagedInstances", mock.Anything, mock.Anything).Return(nil, errors.New("unavailable")).Once()
+
+	result, err := migAttackWith(zonal, nil).Stop(context.Background(), recreatingZonalMigState())
+
+	require.NoError(t, err)
+	assert.Equal(t, action_kit_api.Warn, *(*result.Messages)[0].Level)
+	assert.Equal(t, "Recreation of instances in MIG \"europe-west1-a/web\" is still running in GCP. It can't be cancelled and continues after the step.", (*result.Messages)[0].Message)
+}
+
+func TestMigDelete_Stop_RecreatedMeanwhile(t *testing.T) {
 	zonal := new(zonalMigApiMock)
 	expectZonalLookup(zonal, migOperation(computepb.Operation_DONE))
-	expectZonalMig(zonal, true)
+	expectZonalInstances(zonal, managedInstance("vm-1", "NONE", "RUNNING"), managedInstance("vm-2", "NONE", "RUNNING"))
 
 	result, err := migAttackWith(zonal, nil).Stop(context.Background(), startedZonalMigState())
 

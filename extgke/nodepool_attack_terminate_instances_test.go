@@ -9,7 +9,6 @@ import (
 	"errors"
 	"testing"
 
-	compute "cloud.google.com/go/compute/apiv1"
 	"cloud.google.com/go/compute/apiv1/computepb"
 	"github.com/googleapis/gax-go/v2"
 	"github.com/steadybit/action-kit/go/action_kit_api/v2"
@@ -115,8 +114,10 @@ type migInstancesApiMock struct {
 	mock.Mock
 }
 
-func (m *migInstancesApiMock) ListManagedInstances(_ context.Context, _ *computepb.ListManagedInstancesInstanceGroupManagersRequest, _ ...gax.CallOption) *compute.ManagedInstanceIterator {
-	return nil
+func (m *migInstancesApiMock) ListManagedInstances(ctx context.Context, req *computepb.ListManagedInstancesInstanceGroupManagersRequest, _ ...gax.CallOption) ([]*computepb.ManagedInstance, error) {
+	args := m.Called(ctx, req)
+	managed, _ := args.Get(0).([]*computepb.ManagedInstance)
+	return managed, args.Error(1)
 }
 
 func (m *migInstancesApiMock) RecreateInstances(ctx context.Context, req *computepb.RecreateInstancesInstanceGroupManagerRequest, _ ...gax.CallOption) (*computepb.Operation, error) {
@@ -131,12 +132,6 @@ func (m *migInstancesApiMock) GetZoneOperation(ctx context.Context, req *compute
 	return op, args.Error(1)
 }
 
-func (m *migInstancesApiMock) Get(ctx context.Context, req *computepb.GetInstanceGroupManagerRequest, _ ...gax.CallOption) (*computepb.InstanceGroupManager, error) {
-	args := m.Called(ctx, req)
-	mig, _ := args.Get(0).(*computepb.InstanceGroupManager)
-	return mig, args.Error(1)
-}
-
 func nodePoolOperation(name string, status computepb.Operation_Status) *computepb.Operation {
 	return &computepb.Operation{Name: extutil.Ptr(name), Status: status.Enum()}
 }
@@ -145,6 +140,14 @@ func failedNodePoolOperation(name string) *computepb.Operation {
 	op := nodePoolOperation(name, computepb.Operation_DONE)
 	op.Error = &computepb.Error{Errors: []*computepb.Errors{{Code: extutil.Ptr("RESOURCE_NOT_READY"), Message: extutil.Ptr("the MIG is being updated")}}}
 	return op
+}
+
+func nodeURL(zone, name string) string {
+	return "https://www.googleapis.com/compute/v1/projects/proj-a/zones/" + zone + "/instances/" + name
+}
+
+func node(zone, name, action, status string) *computepb.ManagedInstance {
+	return &computepb.ManagedInstance{Instance: extutil.Ptr(nodeURL(zone, name)), CurrentAction: extutil.Ptr(action), InstanceStatus: extutil.Ptr(status)}
 }
 
 func nodePoolAttackWith(api *migInstancesApiMock) *nodePoolTerminateInstancesAttack {
@@ -160,8 +163,8 @@ func nodePoolState() *NodePoolTerminateInstancesState {
 		NodePoolName: "default-pool",
 		Location:     "europe-west1",
 		InstancesByMig: map[string][]string{
-			"europe-west1-b/mig-b": {"vm-b1"},
-			"europe-west1-c/mig-c": {"vm-c1", "vm-c2"},
+			"europe-west1-b/mig-b": {nodeURL("europe-west1-b", "vm-b1")},
+			"europe-west1-c/mig-c": {nodeURL("europe-west1-c", "vm-c1"), nodeURL("europe-west1-c", "vm-c2")},
 		},
 	}
 }
@@ -178,10 +181,18 @@ func expectNodePoolLookup(api *migInstancesApiMock, zone string, op *computepb.O
 	})).Return(op, nil).Once()
 }
 
-func expectNodePoolMig(api *migInstancesApiMock, zone, name string, stable bool) {
-	api.On("Get", mock.Anything, mock.MatchedBy(func(req *computepb.GetInstanceGroupManagerRequest) bool {
-		return req.Project == "proj-a" && req.Zone == zone && req.InstanceGroupManager == name
-	})).Return(&computepb.InstanceGroupManager{Name: extutil.Ptr(name), Status: &computepb.InstanceGroupManagerStatus{IsStable: extutil.Ptr(stable)}}, nil).Once()
+func expectNodes(api *migInstancesApiMock, zone, mig string, managed ...*computepb.ManagedInstance) {
+	api.On("ListManagedInstances", mock.Anything, mock.MatchedBy(func(req *computepb.ListManagedInstancesInstanceGroupManagersRequest) bool {
+		return req.Project == "proj-a" && req.Zone == zone && req.InstanceGroupManager == mig
+	})).Return(managed, nil).Once()
+}
+
+func expectMigBRecreated(api *migInstancesApiMock) {
+	expectNodes(api, "europe-west1-b", "mig-b", node("europe-west1-b", "vm-b1", "NONE", "RUNNING"))
+}
+
+func expectMigCRecreated(api *migInstancesApiMock) {
+	expectNodes(api, "europe-west1-c", "mig-c", node("europe-west1-c", "vm-c1", "NONE", "RUNNING"), node("europe-west1-c", "vm-c2", "NONE", "RUNNING"))
 }
 
 func startedNodePoolState() *NodePoolTerminateInstancesState {
@@ -193,7 +204,7 @@ func startedNodePoolState() *NodePoolTerminateInstancesState {
 	return state
 }
 
-func stabilizingNodePoolState() *NodePoolTerminateInstancesState {
+func recreatingNodePoolState() *NodePoolTerminateInstancesState {
 	state := startedNodePoolState()
 	state.Recreations[0].Operation.Done = true
 	state.Recreations[1].Operation.Done = true
@@ -201,7 +212,7 @@ func stabilizingNodePoolState() *NodePoolTerminateInstancesState {
 }
 
 const nodePoolRequested = "Recreation of 3 instance(s) in GKE node pool \"prod/default-pool\" requested; waiting for GCP to recreate them. The node pool's size is preserved."
-const nodePoolRecreated = "GKE node pool \"prod/default-pool\" recreated 3 instance(s) and is stable again."
+const nodePoolRecreated = "GKE node pool \"prod/default-pool\" recreated 3 instance(s)."
 
 func TestNodePoolTerminate_Start(t *testing.T) {
 	// Given
@@ -246,42 +257,48 @@ func TestNodePoolTerminate_Start_RequestFails(t *testing.T) {
 	assert.Contains(t, err.Error(), "Failed to recreate instances in MIG europe-west1-b/mig-b")
 }
 
-func TestNodePoolTerminate_Status_UntilAllMigsStable(t *testing.T) {
+func TestNodePoolTerminate_Status_UntilAllInstancesRecreated(t *testing.T) {
 	api := new(migInstancesApiMock)
+	created := 0
+	attack := &nodePoolTerminateInstancesAttack{migClientProvider: func(ctx context.Context, projectID string) (migInstancesApi, func(), error) {
+		created++
+		return api, func() {}, nil
+	}}
 	state := startedNodePoolState()
 
-	// mig-b's operation is done but the MIG isn't stable yet, mig-c's operation is still running.
+	// mig-b's operation is done but vm-b1 is still being recreated, mig-c's operation is still running.
 	expectNodePoolLookup(api, "europe-west1-b", nodePoolOperation("op-b", computepb.Operation_DONE))
-	expectNodePoolMig(api, "europe-west1-b", "mig-b", false)
+	expectNodes(api, "europe-west1-b", "mig-b", node("europe-west1-b", "vm-b1", "RECREATING", "STOPPING"))
 	expectNodePoolLookup(api, "europe-west1-c", nodePoolOperation("op-c", computepb.Operation_RUNNING))
 
-	result, err := nodePoolAttackWith(api).Status(context.Background(), state)
+	result, err := attack.Status(context.Background(), state)
 
 	require.NoError(t, err)
 	assert.False(t, result.Completed)
 	assert.Nil(t, result.Messages)
 	assert.True(t, state.Recreations[0].Operation.Done)
-	assert.False(t, state.Recreations[0].Stable)
+	assert.False(t, state.Recreations[0].Recreated)
 	assert.False(t, state.Recreations[1].Operation.Done)
+	assert.Equal(t, 1, created, "one client per status")
 	api.AssertExpectations(t)
 
-	// mig-b is stable now, mig-c's operation is done but the MIG isn't stable yet.
-	expectNodePoolMig(api, "europe-west1-b", "mig-b", true)
+	// vm-b1 runs again; mig-c's operation is done but vm-c2 is still being created.
+	expectMigBRecreated(api)
 	expectNodePoolLookup(api, "europe-west1-c", nodePoolOperation("op-c", computepb.Operation_DONE))
-	expectNodePoolMig(api, "europe-west1-c", "mig-c", false)
+	expectNodes(api, "europe-west1-c", "mig-c", node("europe-west1-c", "vm-c1", "NONE", "RUNNING"), node("europe-west1-c", "vm-c2", "CREATING", "PROVISIONING"))
 
-	result, err = nodePoolAttackWith(api).Status(context.Background(), state)
+	result, err = attack.Status(context.Background(), state)
 
 	require.NoError(t, err)
 	assert.False(t, result.Completed)
-	assert.True(t, state.Recreations[0].Stable)
-	assert.False(t, state.Recreations[1].Stable)
+	assert.True(t, state.Recreations[0].Recreated)
+	assert.False(t, state.Recreations[1].Recreated)
 	api.AssertExpectations(t)
 
-	// mig-c is stable now: only mig-c is looked up, and the step completes.
-	expectNodePoolMig(api, "europe-west1-c", "mig-c", true)
+	// All instances run again: only mig-c is read, and the step completes.
+	expectMigCRecreated(api)
 
-	result, err = nodePoolAttackWith(api).Status(context.Background(), state)
+	result, err = attack.Status(context.Background(), state)
 
 	require.NoError(t, err)
 	assert.True(t, result.Completed)
@@ -289,13 +306,14 @@ func TestNodePoolTerminate_Status_UntilAllMigsStable(t *testing.T) {
 	assert.True(t, state.Finished)
 	api.AssertExpectations(t)
 	api.AssertNumberOfCalls(t, "GetZoneOperation", 3)
-	api.AssertNumberOfCalls(t, "Get", 4)
+	api.AssertNumberOfCalls(t, "ListManagedInstances", 4)
 }
 
-func TestNodePoolTerminate_Status_Failed(t *testing.T) {
+func TestNodePoolTerminate_Status_FailedKeepsFollowingTheOthers(t *testing.T) {
 	api := new(migInstancesApiMock)
-	expectNodePoolLookup(api, "europe-west1-b", nodePoolOperation("op-b", computepb.Operation_RUNNING))
-	expectNodePoolLookup(api, "europe-west1-c", failedNodePoolOperation("op-c"))
+	expectNodePoolLookup(api, "europe-west1-b", failedNodePoolOperation("op-b"))
+	expectNodePoolLookup(api, "europe-west1-c", nodePoolOperation("op-c", computepb.Operation_DONE))
+	expectNodes(api, "europe-west1-c", "mig-c", node("europe-west1-c", "vm-c1", "RECREATING", "RUNNING"))
 	state := startedNodePoolState()
 
 	result, err := nodePoolAttackWith(api).Status(context.Background(), state)
@@ -304,34 +322,73 @@ func TestNodePoolTerminate_Status_Failed(t *testing.T) {
 	require.Error(t, err)
 	var extensionError extension_kit.ExtensionError
 	require.ErrorAs(t, err, &extensionError)
-	assert.Equal(t, "Recreation of instances in MIG \"europe-west1-c/mig-c\" of GKE node pool \"prod/default-pool\" failed in GCP (operation \"op-c\")", extensionError.Title)
+	assert.Equal(t, "Recreation of instances in MIG \"europe-west1-b/mig-b\" of GKE node pool \"prod/default-pool\" failed in GCP (operation \"op-b\")", extensionError.Title)
 	assert.Equal(t, "RESOURCE_NOT_READY: the MIG is being updated", *extensionError.Detail)
-	assert.True(t, state.Finished)
+	assert.True(t, state.Recreations[0].Failed)
+	assert.True(t, state.Recreations[1].Operation.Done)
+	assert.False(t, state.Finished)
+	api.AssertExpectations(t)
+
+	// Stop after the failure warns about mig-c, still being recreated, without reporting the failure again.
+	expectNodes(api, "europe-west1-c", "mig-c", node("europe-west1-c", "vm-c1", "RECREATING", "RUNNING"), node("europe-west1-c", "vm-c2", "NONE", "RUNNING"))
+
+	stop, err := nodePoolAttackWith(api).Stop(context.Background(), state)
+
+	require.NoError(t, err)
+	assert.Equal(t, action_kit_api.Warn, *(*stop.Messages)[0].Level)
+	assert.Equal(t, "Recreation of instances in GKE node pool \"prod/default-pool\" is still running in GCP (still being recreated: \"vm-c1\" (RECREATING)). It can't be cancelled and continues after the step.", (*stop.Messages)[0].Message)
+	api.AssertNotCalled(t, "RecreateInstances", mock.Anything, mock.Anything)
 }
 
-func TestNodePoolTerminate_Status_LookupFails(t *testing.T) {
+func TestNodePoolTerminate_Stop_AfterFailureWhenTheOthersAreDone(t *testing.T) {
 	api := new(migInstancesApiMock)
-	api.On("GetZoneOperation", mock.Anything, mock.Anything).Return(nil, errors.New("unavailable")).Once()
+	state := recreatingNodePoolState()
+	state.Recreations[0].Failed = true
+	expectMigCRecreated(api)
 
-	_, err := nodePoolAttackWith(api).Status(context.Background(), startedNodePoolState())
+	result, err := nodePoolAttackWith(api).Stop(context.Background(), state)
 
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "Failed to check operation \"op-b\" of MIG \"europe-west1-b/mig-b\" in GKE node pool \"prod/default-pool\"")
+	require.NoError(t, err)
+	assert.Nil(t, result)
+	api.AssertExpectations(t)
 }
 
-func TestNodePoolTerminate_Status_MigLookupFails(t *testing.T) {
+func TestNodePoolTerminate_Status_ToleratesTransientReadFailures(t *testing.T) {
 	api := new(migInstancesApiMock)
-	api.On("Get", mock.Anything, mock.Anything).Return(nil, errors.New("unavailable")).Once()
+	api.On("ListManagedInstances", mock.Anything, mock.Anything).Return(nil, errors.New("unavailable")).Twice()
+	expectMigBRecreated(api)
+	expectNodes(api, "europe-west1-c", "mig-c", node("europe-west1-c", "vm-c1", "RECREATING", "RUNNING"))
+	api.On("ListManagedInstances", mock.Anything, mock.Anything).Return(nil, errors.New("unavailable")).Times(3)
+	attack := nodePoolAttackWith(api)
+	state := recreatingNodePoolState()
 
-	_, err := nodePoolAttackWith(api).Status(context.Background(), stabilizingNodePoolState())
+	for i := 1; i <= 2; i++ {
+		result, err := attack.Status(context.Background(), state)
+		require.NoError(t, err)
+		assert.False(t, result.Completed)
+		assert.Equal(t, i, state.ReadFailures)
+	}
 
+	// A call with all reads successful resets the count.
+	result, err := attack.Status(context.Background(), state)
+	require.NoError(t, err)
+	assert.False(t, result.Completed)
+	assert.Equal(t, 0, state.ReadFailures)
+	assert.True(t, state.Recreations[0].Recreated)
+
+	_, err = attack.Status(context.Background(), state)
+	require.NoError(t, err)
+	_, err = attack.Status(context.Background(), state)
+	require.NoError(t, err)
+	_, err = attack.Status(context.Background(), state)
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "Failed to check whether MIG \"europe-west1-b/mig-b\" of GKE node pool \"prod/default-pool\" is stable")
+	assert.Contains(t, err.Error(), "Failed to list the instances of MIG \"europe-west1-c/mig-c\" in GKE node pool \"prod/default-pool\"")
+	api.AssertExpectations(t)
 }
 
 func TestNodePoolTerminate_Stop_Finished(t *testing.T) {
 	api := new(migInstancesApiMock)
-	state := stabilizingNodePoolState()
+	state := recreatingNodePoolState()
 	state.Finished = true
 
 	result, err := nodePoolAttackWith(api).Stop(context.Background(), state)
@@ -339,7 +396,7 @@ func TestNodePoolTerminate_Stop_Finished(t *testing.T) {
 	require.NoError(t, err)
 	assert.Nil(t, result)
 	api.AssertNotCalled(t, "GetZoneOperation", mock.Anything, mock.Anything)
-	api.AssertNotCalled(t, "Get", mock.Anything, mock.Anything)
+	api.AssertNotCalled(t, "ListManagedInstances", mock.Anything, mock.Anything)
 }
 
 func TestNodePoolTerminate_Stop_NotStarted(t *testing.T) {
@@ -349,7 +406,7 @@ func TestNodePoolTerminate_Stop_NotStarted(t *testing.T) {
 	assert.Nil(t, result)
 }
 
-func TestNodePoolTerminate_Stop_OperationRunning(t *testing.T) {
+func TestNodePoolTerminate_Stop_OperationsRunning(t *testing.T) {
 	api := new(migInstancesApiMock)
 	expectNodePoolLookup(api, "europe-west1-b", nodePoolOperation("op-b", computepb.Operation_RUNNING))
 	expectNodePoolLookup(api, "europe-west1-c", nodePoolOperation("op-c", computepb.Operation_RUNNING))
@@ -362,39 +419,35 @@ func TestNodePoolTerminate_Stop_OperationRunning(t *testing.T) {
 	api.AssertNotCalled(t, "RecreateInstances", mock.Anything, mock.Anything)
 }
 
-func TestNodePoolTerminate_Stop_MigsNotStable(t *testing.T) {
+func TestNodePoolTerminate_Stop_InstancesStillRecreating(t *testing.T) {
 	api := new(migInstancesApiMock)
-	expectNodePoolMig(api, "europe-west1-b", "mig-b", true)
-	expectNodePoolMig(api, "europe-west1-c", "mig-c", false)
+	expectNodePoolLookup(api, "europe-west1-b", nodePoolOperation("op-b", computepb.Operation_RUNNING))
+	expectNodePoolLookup(api, "europe-west1-c", nodePoolOperation("op-c", computepb.Operation_DONE))
+	expectNodes(api, "europe-west1-c", "mig-c", node("europe-west1-c", "vm-c1", "VERIFYING", "RUNNING"))
 
-	result, err := nodePoolAttackWith(api).Stop(context.Background(), stabilizingNodePoolState())
+	result, err := nodePoolAttackWith(api).Stop(context.Background(), startedNodePoolState())
+
+	require.NoError(t, err)
+	assert.Equal(t, "Recreation of instances in GKE node pool \"prod/default-pool\" is still running in GCP (operation \"op-b\"; still being recreated: \"vm-c1\" (VERIFYING), \"vm-c2\" (not listed)). It can't be cancelled and continues after the step.", (*result.Messages)[0].Message)
+}
+
+func TestNodePoolTerminate_Stop_ReadFailureTreatedAsRunning(t *testing.T) {
+	api := new(migInstancesApiMock)
+	api.On("ListManagedInstances", mock.Anything, mock.Anything).Return(nil, errors.New("unavailable")).Once()
+
+	result, err := nodePoolAttackWith(api).Stop(context.Background(), recreatingNodePoolState())
 
 	require.NoError(t, err)
 	assert.Equal(t, action_kit_api.Warn, *(*result.Messages)[0].Level)
-	assert.Equal(t, "Recreation of instances in GKE node pool \"prod/default-pool\" is still running in GCP; MIG \"europe-west1-c/mig-c\" isn't stable yet. It can't be cancelled and continues after the step.", (*result.Messages)[0].Message)
-	api.AssertNotCalled(t, "GetZoneOperation", mock.Anything, mock.Anything)
-	api.AssertNotCalled(t, "RecreateInstances", mock.Anything, mock.Anything)
+	assert.Equal(t, "Recreation of instances in GKE node pool \"prod/default-pool\" is still running in GCP. It can't be cancelled and continues after the step.", (*result.Messages)[0].Message)
 }
 
-func TestNodePoolTerminate_Stop_SeveralMigsNotStable(t *testing.T) {
+func TestNodePoolTerminate_Stop_RecreatedMeanwhile(t *testing.T) {
 	api := new(migInstancesApiMock)
-	expectNodePoolMig(api, "europe-west1-b", "mig-b", false)
-	expectNodePoolMig(api, "europe-west1-c", "mig-c", false)
+	expectMigBRecreated(api)
+	expectMigCRecreated(api)
 
-	result, err := nodePoolAttackWith(api).Stop(context.Background(), stabilizingNodePoolState())
-
-	require.NoError(t, err)
-	assert.Equal(t, "Recreation of instances in GKE node pool \"prod/default-pool\" is still running in GCP; MIGs \"europe-west1-b/mig-b\", \"europe-west1-c/mig-c\" aren't stable yet. It can't be cancelled and continues after the step.", (*result.Messages)[0].Message)
-}
-
-func TestNodePoolTerminate_Stop_StableMeanwhile(t *testing.T) {
-	api := new(migInstancesApiMock)
-	expectNodePoolLookup(api, "europe-west1-b", nodePoolOperation("op-b", computepb.Operation_DONE))
-	expectNodePoolMig(api, "europe-west1-b", "mig-b", true)
-	expectNodePoolLookup(api, "europe-west1-c", nodePoolOperation("op-c", computepb.Operation_DONE))
-	expectNodePoolMig(api, "europe-west1-c", "mig-c", true)
-
-	result, err := nodePoolAttackWith(api).Stop(context.Background(), startedNodePoolState())
+	result, err := nodePoolAttackWith(api).Stop(context.Background(), recreatingNodePoolState())
 
 	require.NoError(t, err)
 	assert.Equal(t, action_kit_api.Info, *(*result.Messages)[0].Level)
@@ -404,6 +457,7 @@ func TestNodePoolTerminate_Stop_StableMeanwhile(t *testing.T) {
 func TestNodePoolTerminate_Stop_FailedMeanwhile(t *testing.T) {
 	api := new(migInstancesApiMock)
 	expectNodePoolLookup(api, "europe-west1-b", failedNodePoolOperation("op-b"))
+	expectNodePoolLookup(api, "europe-west1-c", nodePoolOperation("op-c", computepb.Operation_RUNNING))
 
 	result, err := nodePoolAttackWith(api).Stop(context.Background(), startedNodePoolState())
 

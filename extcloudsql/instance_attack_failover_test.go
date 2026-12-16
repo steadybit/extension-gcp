@@ -250,14 +250,43 @@ func TestCloudSqlFailover_Status_Failed(t *testing.T) {
 	assert.Equal(t, "INTERNAL_ERROR: failover failed", *extensionError.Detail)
 }
 
-func TestCloudSqlFailover_Status_LookupFails(t *testing.T) {
+func TestCloudSqlFailover_Status_ToleratesTransientLookupFailures(t *testing.T) {
+	api := new(cloudSqlApiMock)
+	api.On("GetOperation", "proj-a", "op-1").Return(nil, errors.New("unavailable")).Twice()
+	api.On("GetOperation", "proj-a", "op-1").Return(&sqladmin.Operation{Name: "op-1", Status: "RUNNING"}, nil).Once()
+	api.On("GetOperation", "proj-a", "op-1").Return(nil, errors.New("unavailable")).Times(3)
+	attack := sqlAttackWith(api)
+	state := startedSqlState()
+
+	for i := 1; i <= 2; i++ {
+		result, err := attack.Status(context.Background(), state)
+		require.NoError(t, err)
+		assert.False(t, result.Completed)
+		assert.Equal(t, i, state.ReadFailures)
+	}
+	_, err := attack.Status(context.Background(), state)
+	require.NoError(t, err)
+	assert.Equal(t, 0, state.ReadFailures)
+
+	_, err = attack.Status(context.Background(), state)
+	require.NoError(t, err)
+	_, err = attack.Status(context.Background(), state)
+	require.NoError(t, err)
+	_, err = attack.Status(context.Background(), state)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "Failed to check operation \"op-1\" of Cloud SQL instance \"primary\"")
+	api.AssertExpectations(t)
+}
+
+func TestCloudSqlFailover_Stop_TreatsLookupFailureAsRunning(t *testing.T) {
 	api := new(cloudSqlApiMock)
 	api.On("GetOperation", "proj-a", "op-1").Return(nil, errors.New("unavailable")).Once()
 
-	_, err := sqlAttackWith(api).Status(context.Background(), startedSqlState())
+	result, err := sqlAttackWith(api).Stop(context.Background(), startedSqlState())
 
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "Failed to check operation \"op-1\" of Cloud SQL instance \"primary\"")
+	require.NoError(t, err)
+	assert.Equal(t, action_kit_api.Warn, *(*result.Messages)[0].Level)
+	assert.Contains(t, (*result.Messages)[0].Message, "is still running in GCP")
 }
 
 func TestCloudSqlFailover_Stop_AlreadyDone(t *testing.T) {
