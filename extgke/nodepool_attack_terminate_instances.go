@@ -6,11 +6,13 @@ package extgke
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math"
 	"math/rand"
 	"sort"
 	"strings"
+	"time"
 
 	compute "cloud.google.com/go/compute/apiv1"
 	"cloud.google.com/go/compute/apiv1/computepb"
@@ -45,10 +47,16 @@ type NodePoolTerminateInstancesState struct {
 	Recreations []MigRecreation
 	// Finished is set once the successful outcome of the step was reported.
 	Finished bool
-	// ReadFailures counts the Status or Stop calls in a row in which reading an operation or the instances of a MIG
-	// failed, see utils.ToleratedReadFailure.
+	// ReadFailures counts the Status calls in a row in which reading an operation or the instances of a MIG failed,
+	// see utils.ToleratedReadFailure.
 	ReadFailures int
+	// StartedAt is when Start requested the recreation; the step reports an error if the recreated instances aren't
+	// running again within recreationTimeLimit.
+	StartedAt time.Time
 }
+
+// recreationTimeLimit bounds how long the step waits for the recreated instances to run again.
+var recreationTimeLimit = 30 * time.Minute
 
 // MigRecreation follows the recreation in one MIG of the node pool: first the RecreateInstances operation, whose
 // Done flag is set once GCP has finished it, then the recreated instances until they are running again.
@@ -304,6 +312,7 @@ func (a *nodePoolTerminateInstancesAttack) Start(ctx context.Context, state *Nod
 	}
 	sort.Strings(keys)
 	state.Recreations = make([]MigRecreation, 0, len(keys))
+	state.StartedAt = time.Now()
 	// Operations GCP already finished in its response, by index in state.Recreations.
 	finished := make([]*computepb.Operation, len(keys))
 	for _, key := range keys {
@@ -346,11 +355,14 @@ func (a *nodePoolTerminateInstancesAttack) Status(ctx context.Context, state *No
 	if state.Finished || len(followedRecreations(state)) == 0 {
 		return &action_kit_api.StatusResult{Completed: true}, nil
 	}
-	check, err := a.followRecreations(ctx, state)
+	check, err := a.followRecreations(ctx, state, true)
 	if err != nil {
 		return nil, err
 	}
 	if !check.done() {
+		if err := recreationOverdue(state, check); err != nil {
+			return nil, err
+		}
 		return &action_kit_api.StatusResult{Completed: false}, nil
 	}
 	state.Finished = true
@@ -367,7 +379,7 @@ func (a *nodePoolTerminateInstancesAttack) Stop(ctx context.Context, state *Node
 	if state.Finished || len(followedRecreations(state)) == 0 {
 		return nil, nil
 	}
-	check, err := a.followRecreations(ctx, state)
+	check, err := a.followRecreations(ctx, state, false)
 	if err != nil {
 		return nil, err
 	}
@@ -398,6 +410,13 @@ func (c recreationsCheck) done() bool {
 
 // describe names the operations still running and the instances still being recreated for a message, if known.
 func (c recreationsCheck) describe() string {
+	if details := c.details(); details != "" {
+		return " (" + details + ")"
+	}
+	return ""
+}
+
+func (c recreationsCheck) details() string {
 	details := make([]string, 0, 2)
 	if len(c.running) > 0 {
 		names := make([]string, 0, len(c.running))
@@ -409,17 +428,23 @@ func (c recreationsCheck) describe() string {
 	if len(c.recreating) > 0 {
 		details = append(details, "still being recreated: "+utils.DescribeRecreatingInstances(c.recreating))
 	}
-	if len(details) == 0 {
-		return ""
-	}
-	return " (" + strings.Join(details, "; ") + ")"
+	return strings.Join(details, "; ")
 }
 
 // followRecreations reads, with one client, for each recreation still followed its operation once (unless it is
 // already done) and then the instances of its MIG once. It returns the first newly failed operation as error, after
-// reading the other MIGs. A failed read is tolerated, see utils.ToleratedReadFailure.
-func (a *nodePoolTerminateInstancesAttack) followRecreations(ctx context.Context, state *NodePoolTerminateInstancesState) (recreationsCheck, error) {
+// reading the other MIGs; a failure always takes precedence over a failed read, as the failed MIG is no longer
+// followed afterwards. With tolerateReads (in Status), a failed read is tolerated, see utils.ToleratedReadFailure;
+// otherwise (in Stop) it is returned as error, so the agent retries.
+func (a *nodePoolTerminateInstancesAttack) followRecreations(ctx context.Context, state *NodePoolTerminateInstancesState, tolerateReads bool) (recreationsCheck, error) {
+	var failure error
 	tolerate := func(err error) (recreationsCheck, error) {
+		if failure != nil {
+			return recreationsCheck{}, failure
+		}
+		if !tolerateReads {
+			return recreationsCheck{}, err
+		}
 		if err := utils.ToleratedReadFailure(&state.ReadFailures, err, nodePoolTarget(state)); err != nil {
 			return recreationsCheck{}, err
 		}
@@ -432,7 +457,6 @@ func (a *nodePoolTerminateInstancesAttack) followRecreations(ctx context.Context
 	defer closer()
 
 	var check recreationsCheck
-	var failure error
 	for _, r := range followedRecreations(state) {
 		if !r.Operation.Done {
 			op, err := client.GetZoneOperation(ctx, &computepb.GetZoneOperationRequest{
@@ -474,6 +498,15 @@ func (a *nodePoolTerminateInstancesAttack) followRecreations(ctx context.Context
 		return recreationsCheck{}, failure
 	}
 	return check, nil
+}
+
+// recreationOverdue returns an error if the recreation isn't done recreationTimeLimit after Start.
+func recreationOverdue(state *NodePoolTerminateInstancesState, check recreationsCheck) error {
+	if check.unknown || state.StartedAt.IsZero() || time.Since(state.StartedAt) < recreationTimeLimit {
+		return nil
+	}
+	return extension_kit.ToError(fmt.Sprintf("Recreation of %d instance(s) in GKE node pool \"%s/%s\" not done after %s", countInstances(state), state.ClusterName, state.NodePoolName, utils.DescribeDuration(recreationTimeLimit)),
+		errors.New(check.details()))
 }
 
 // followedRecreations returns the recreations that are neither failed nor done.

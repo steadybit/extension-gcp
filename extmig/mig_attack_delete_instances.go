@@ -10,6 +10,7 @@ import (
 	"math"
 	"math/rand"
 	"sort"
+	"time"
 
 	compute "cloud.google.com/go/compute/apiv1"
 	"cloud.google.com/go/compute/apiv1/computepb"
@@ -45,7 +46,13 @@ type MigDeleteInstancesState struct {
 	// ReadFailures counts the failed reads of the operation or the MIG's instances in a row, see
 	// utils.ToleratedReadFailure.
 	ReadFailures int
+	// StartedAt is when Start requested the recreation; the step reports an error if the recreated instances aren't
+	// running again within recreationTimeLimit.
+	StartedAt time.Time
 }
+
+// recreationTimeLimit bounds how long the step waits for the recreated instances to run again.
+var recreationTimeLimit = 30 * time.Minute
 
 type migDeleteInstancesAttack struct {
 	zonalClientProvider    func(ctx context.Context, projectID string) (zonalMigApi, func(), error)
@@ -311,6 +318,7 @@ func (a *migDeleteInstancesAttack) Start(ctx context.Context, state *MigDeleteIn
 			return nil, extension_kit.ToError(fmt.Sprintf("Failed to recreate instances in MIG %s/%s", state.Location, state.MigName), err)
 		}
 		state.Operation = utils.ComputeOperation{Name: op.GetName(), Project: state.ProjectID, Zone: state.Location}
+		state.StartedAt = time.Now()
 	case "regional":
 		client, closer, err := a.regionalClientProvider(ctx, state.ProjectID)
 		if err != nil {
@@ -329,6 +337,7 @@ func (a *migDeleteInstancesAttack) Start(ctx context.Context, state *MigDeleteIn
 			return nil, extension_kit.ToError(fmt.Sprintf("Failed to recreate instances in regional MIG %s/%s", state.Location, state.MigName), err)
 		}
 		state.Operation = utils.ComputeOperation{Name: op.GetName(), Project: state.ProjectID, Region: state.Location}
+		state.StartedAt = time.Now()
 	default:
 		return nil, extension_kit.ToError(fmt.Sprintf("unsupported MIG scope %q", state.Scope), nil)
 	}
@@ -347,11 +356,14 @@ func (a *migDeleteInstancesAttack) Status(ctx context.Context, state *MigDeleteI
 	if state.Finished {
 		return &action_kit_api.StatusResult{Completed: true}, nil
 	}
-	check, err := a.followRecreation(ctx, state)
+	check, err := a.followRecreation(ctx, state, true)
 	if err != nil {
 		return nil, err
 	}
 	if check.progress != recreationDone {
+		if err := recreationOverdue(state, check); err != nil {
+			return nil, err
+		}
 		return &action_kit_api.StatusResult{Completed: false}, nil
 	}
 	return &action_kit_api.StatusResult{Completed: true, Messages: migMessages(action_kit_api.Info, migOutcomeMessage(state))}, nil
@@ -363,7 +375,7 @@ func (a *migDeleteInstancesAttack) Stop(ctx context.Context, state *MigDeleteIns
 	if state.Finished || state.Operation.Name == "" {
 		return nil, nil
 	}
-	check, err := a.followRecreation(ctx, state)
+	check, err := a.followRecreation(ctx, state, false)
 	if err != nil {
 		return nil, err
 	}
@@ -392,19 +404,37 @@ const (
 
 type recreationCheck struct {
 	progress recreationProgress
+	// unknown is set when a read failed and was tolerated: the recreation is then reported as not progressed.
+	unknown bool
 	// pending lists the instances still being recreated, if known.
 	pending []utils.RecreatingInstance
 }
 
+// recreationOverdue returns an error if the recreation isn't done recreationTimeLimit after Start.
+func recreationOverdue(state *MigDeleteInstancesState, check recreationCheck) error {
+	if check.unknown || state.StartedAt.IsZero() || time.Since(state.StartedAt) < recreationTimeLimit {
+		return nil
+	}
+	detail := fmt.Errorf("operation %q is still running", state.Operation.Name)
+	if check.progress == recreationRecreating {
+		detail = fmt.Errorf("still being recreated: %s", utils.DescribeRecreatingInstances(check.pending))
+	}
+	return extension_kit.ToError(fmt.Sprintf("Recreation of %d instance(s) in MIG \"%s/%s\" not done after %s", len(state.Instances), state.Location, state.MigName, utils.DescribeDuration(recreationTimeLimit)), detail)
+}
+
 // followRecreation reads the operation once, unless it is already done, and then the MIG's instances once, and
-// returns how far the recreation got. A failed operation is returned as error. A failed read is tolerated, see
-// utils.ToleratedReadFailure: the recreation is then reported as not progressed.
-func (a *migDeleteInstancesAttack) followRecreation(ctx context.Context, state *MigDeleteInstancesState) (recreationCheck, error) {
-	unchanged := recreationCheck{progress: recreationRunning}
+// returns how far the recreation got. A failed operation is returned as error. With tolerateReads (in Status), a
+// failed read is tolerated, see utils.ToleratedReadFailure, and the recreation is reported as not progressed;
+// otherwise (in Stop) it is returned as error, so the agent retries.
+func (a *migDeleteInstancesAttack) followRecreation(ctx context.Context, state *MigDeleteInstancesState, tolerateReads bool) (recreationCheck, error) {
+	unchanged := recreationCheck{progress: recreationRunning, unknown: true}
 	if state.Operation.Done {
 		unchanged.progress = recreationRecreating
 	}
 	tolerate := func(err error) (recreationCheck, error) {
+		if !tolerateReads {
+			return unchanged, err
+		}
 		if err := utils.ToleratedReadFailure(&state.ReadFailures, err, migTarget(state)); err != nil {
 			return unchanged, err
 		}

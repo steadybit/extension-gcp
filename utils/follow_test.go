@@ -7,6 +7,7 @@ package utils
 import (
 	"errors"
 	"testing"
+	"time"
 
 	"cloud.google.com/go/compute/apiv1/computepb"
 	"github.com/stretchr/testify/assert"
@@ -40,4 +41,11 @@ func TestInstancesStillRecreating(t *testing.T) {
 	}, pending)
 	assert.Equal(t, `"recreating" (RECREATING), "staging" (STAGING), "missing" (not listed)`, DescribeRecreatingInstances(pending))
 	assert.Empty(t, InstancesStillRecreating(managed, []string{prefix + "done"}))
+}
+
+func TestDescribeDuration(t *testing.T) {
+	assert.Equal(t, "30 minutes", DescribeDuration(30*time.Minute))
+	assert.Equal(t, "1 minute", DescribeDuration(time.Minute))
+	assert.Equal(t, "1m30s", DescribeDuration(90*time.Second))
+	assert.Equal(t, "200ms", DescribeDuration(200*time.Millisecond))
 }

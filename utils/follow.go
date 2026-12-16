@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"path"
 	"strings"
+	"time"
 
 	compute "cloud.google.com/go/compute/apiv1"
 	"cloud.google.com/go/compute/apiv1/computepb"
@@ -82,4 +83,15 @@ func DescribeRecreatingInstances(instances []RecreatingInstance) string {
 		parts = append(parts, fmt.Sprintf("\"%s\" (%s)", i.Name, i.State))
 	}
 	return strings.Join(parts, ", ")
+}
+
+// DescribeDuration renders a time limit for a message, e.g. "30 minutes".
+func DescribeDuration(d time.Duration) string {
+	if d >= time.Minute && d%time.Minute == 0 {
+		if d == time.Minute {
+			return "1 minute"
+		}
+		return fmt.Sprintf("%d minutes", d/time.Minute)
+	}
+	return d.String()
 }

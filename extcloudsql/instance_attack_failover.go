@@ -192,13 +192,10 @@ func (a *cloudSqlFailoverAttack) Stop(ctx context.Context, state *CloudSqlFailov
 	if state.OperationDone || state.OperationName == "" {
 		return nil, nil
 	}
+	// A failed lookup is returned as error, so the agent retries the stop.
 	op, err := a.lookUpOperation(ctx, state)
 	if err != nil {
-		if err := utils.ToleratedReadFailure(&state.ReadFailures, err, sqlTarget(state)); err != nil {
-			return nil, err
-		}
-		// Treated as still running.
-		op = &sqladmin.Operation{}
+		return nil, err
 	}
 	if op.Status != sqlOperationDone {
 		return &action_kit_api.StopResult{Messages: sqlMessages(action_kit_api.Warn,

@@ -278,15 +278,16 @@ func TestCloudSqlFailover_Status_ToleratesTransientLookupFailures(t *testing.T) 
 	api.AssertExpectations(t)
 }
 
-func TestCloudSqlFailover_Stop_TreatsLookupFailureAsRunning(t *testing.T) {
+func TestCloudSqlFailover_Stop_ReturnsLookupFailure(t *testing.T) {
+	// Stop doesn't tolerate a failed lookup: the error makes the agent retry the stop.
 	api := new(cloudSqlApiMock)
 	api.On("GetOperation", "proj-a", "op-1").Return(nil, errors.New("unavailable")).Once()
 
 	result, err := sqlAttackWith(api).Stop(context.Background(), startedSqlState())
 
-	require.NoError(t, err)
-	assert.Equal(t, action_kit_api.Warn, *(*result.Messages)[0].Level)
-	assert.Contains(t, (*result.Messages)[0].Message, "is still running in GCP")
+	assert.Nil(t, result)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "Failed to check operation \"op-1\" of Cloud SQL instance \"primary\"")
 }
 
 func TestCloudSqlFailover_Stop_AlreadyDone(t *testing.T) {

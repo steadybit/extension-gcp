@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"cloud.google.com/go/compute/apiv1/computepb"
 	"github.com/steadybit/action-kit/go/action_kit_api/v2"
@@ -491,15 +492,85 @@ func TestMigDelete_Stop_InstancesStillRecreating(t *testing.T) {
 	zonal.AssertNotCalled(t, "RecreateInstances", mock.Anything, mock.Anything)
 }
 
-func TestMigDelete_Stop_ReadFailureTreatedAsRunning(t *testing.T) {
+func TestMigDelete_Stop_ReturnsReadFailure(t *testing.T) {
+	// Stop doesn't tolerate a failed read: the error makes the agent retry the stop.
 	zonal := new(zonalMigApiMock)
 	zonal.On("ListManagedInstances", mock.Anything, mock.Anything).Return(nil, errors.New("unavailable")).Once()
 
 	result, err := migAttackWith(zonal, nil).Stop(context.Background(), recreatingZonalMigState())
 
+	assert.Nil(t, result)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "Failed to list the instances of MIG \"europe-west1-a/web\"")
+}
+
+func TestMigDelete_Start_RecordsStartTime(t *testing.T) {
+	zonal := new(zonalMigApiMock)
+	zonal.On("RecreateInstances", mock.Anything, mock.Anything).Return(migOperation(computepb.Operation_RUNNING), nil)
+	state := zonalMigState()
+
+	_, err := migAttackWith(zonal, nil).Start(context.Background(), state)
+
 	require.NoError(t, err)
-	assert.Equal(t, action_kit_api.Warn, *(*result.Messages)[0].Level)
-	assert.Equal(t, "Recreation of instances in MIG \"europe-west1-a/web\" is still running in GCP. It can't be cancelled and continues after the step.", (*result.Messages)[0].Message)
+	assert.WithinDuration(t, time.Now(), state.StartedAt, time.Minute)
+}
+
+func TestMigDelete_Status_RecreationTimeLimit(t *testing.T) {
+	t.Run("instances not running again in time", func(t *testing.T) {
+		zonal := new(zonalMigApiMock)
+		expectZonalInstances(zonal, managedInstance("vm-1", "NONE", "RUNNING"), managedInstance("vm-2", "VERIFYING", "RUNNING"))
+		state := recreatingZonalMigState()
+		state.StartedAt = time.Now().Add(-31 * time.Minute)
+
+		result, err := migAttackWith(zonal, nil).Status(context.Background(), state)
+
+		assert.Nil(t, result)
+		var extensionError extension_kit.ExtensionError
+		require.ErrorAs(t, err, &extensionError)
+		assert.Equal(t, "Recreation of 2 instance(s) in MIG \"europe-west1-a/web\" not done after 30 minutes", extensionError.Title)
+		assert.Equal(t, "still being recreated: \"vm-2\" (VERIFYING)", *extensionError.Detail)
+	})
+
+	t.Run("operation still running with a shortened limit", func(t *testing.T) {
+		previous := recreationTimeLimit
+		recreationTimeLimit = 2 * time.Minute
+		t.Cleanup(func() { recreationTimeLimit = previous })
+		zonal := new(zonalMigApiMock)
+		expectZonalLookup(zonal, migOperation(computepb.Operation_RUNNING))
+		state := startedZonalMigState()
+		state.StartedAt = time.Now().Add(-3 * time.Minute)
+
+		_, err := migAttackWith(zonal, nil).Status(context.Background(), state)
+
+		var extensionError extension_kit.ExtensionError
+		require.ErrorAs(t, err, &extensionError)
+		assert.Equal(t, "Recreation of 2 instance(s) in MIG \"europe-west1-a/web\" not done after 2 minutes", extensionError.Title)
+		assert.Equal(t, "operation \"operation-1\" is still running", *extensionError.Detail)
+	})
+
+	t.Run("within the limit", func(t *testing.T) {
+		zonal := new(zonalMigApiMock)
+		expectZonalInstances(zonal, managedInstance("vm-1", "RECREATING", "RUNNING"))
+		state := recreatingZonalMigState()
+		state.StartedAt = time.Now().Add(-29 * time.Minute)
+
+		result, err := migAttackWith(zonal, nil).Status(context.Background(), state)
+
+		require.NoError(t, err)
+		assert.False(t, result.Completed)
+	})
+
+	t.Run("done after the limit", func(t *testing.T) {
+		zonal := new(zonalMigApiMock)
+		expectZonalInstances(zonal, managedInstance("vm-1", "NONE", "RUNNING"), managedInstance("vm-2", "NONE", "RUNNING"))
+		state := recreatingZonalMigState()
+		state.StartedAt = time.Now().Add(-31 * time.Minute)
+
+		result, err := migAttackWith(zonal, nil).Status(context.Background(), state)
+
+		require.NoError(t, err)
+		assert.True(t, result.Completed)
+	})
 }
 
 func TestMigDelete_Stop_RecreatedMeanwhile(t *testing.T) {

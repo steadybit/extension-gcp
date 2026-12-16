@@ -404,26 +404,16 @@ func TestGcpVirtualMachineStateAction_StatusToleratesTransientLookupFailures(t *
 	api.AssertExpectations(t)
 }
 
-func TestGcpVirtualMachineStateAction_StopTreatsLookupFailureAsRunning(t *testing.T) {
+func TestGcpVirtualMachineStateAction_StopReturnsLookupFailure(t *testing.T) {
+	// Stop doesn't tolerate a failed lookup: the error makes the agent retry the stop.
 	api := new(gcpClientApiMock)
 	api.On("GetZoneOperation", mock.Anything, mock.Anything).Return(nil, errors.New("unavailable")).Once()
 
 	result, err := vmActionWith(api).Stop(context.Background(), startedVmState("stop"))
 
-	require.NoError(t, err)
-	assert.Equal(t, action_kit_api.Warn, *(*result.Messages)[0].Level)
-	assert.Contains(t, (*result.Messages)[0].Message, "is still running in GCP")
-}
-
-func TestGcpVirtualMachineStateAction_StopReportsThirdLookupFailure(t *testing.T) {
-	api := new(gcpClientApiMock)
-	api.On("GetZoneOperation", mock.Anything, mock.Anything).Return(nil, errors.New("unavailable")).Once()
-	state := startedVmState("stop")
-	state.ReadFailures = 2
-
-	_, err := vmActionWith(api).Stop(context.Background(), state)
-
+	assert.Nil(t, result)
 	require.Error(t, err)
+	assert.Contains(t, err.Error(), "Failed to check operation \"operation-1\" of instance \"my-vm\"")
 }
 
 func TestGcpVirtualMachineStateAction_StopWhenAlreadyDone(t *testing.T) {

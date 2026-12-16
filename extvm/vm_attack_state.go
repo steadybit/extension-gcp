@@ -237,13 +237,10 @@ func (e *virtualMachineStateAction) Stop(ctx context.Context, state *VirtualMach
 	if state.Operation.Done || state.Operation.Name == "" {
 		return nil, nil
 	}
+	// A failed lookup is returned as error, so the agent retries the stop.
 	change, op, err := e.lookUpOperation(ctx, state)
 	if err != nil {
-		if err := utils.ToleratedReadFailure(&state.ReadFailures, err, vmTarget(state)); err != nil {
-			return nil, err
-		}
-		// Treated as still running.
-		op = nil
+		return nil, err
 	}
 	if !utils.ComputeOperationDone(op) {
 		return &action_kit_api.StopResult{Messages: vmMessages(action_kit_api.Warn,
