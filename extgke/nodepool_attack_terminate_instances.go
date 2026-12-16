@@ -410,20 +410,26 @@ func (c recreationsCheck) done() bool {
 
 // describe names the operations still running and the instances still being recreated for a message, if known.
 func (c recreationsCheck) describe() string {
-	if details := c.details(); details != "" {
+	if details := c.details(false); details != "" {
 		return " (" + details + ")"
 	}
 	return ""
 }
 
-func (c recreationsCheck) details() string {
+// details lists what isn't done yet. With operationsStillRunning the operation part says so, for texts that
+// don't (the error of the time limit); the Stop warning already says "is still running in GCP".
+func (c recreationsCheck) details(operationsStillRunning bool) string {
 	details := make([]string, 0, 2)
 	if len(c.running) > 0 {
 		names := make([]string, 0, len(c.running))
 		for _, r := range c.running {
 			names = append(names, fmt.Sprintf("\"%s\"", r.Operation.Name))
 		}
-		details = append(details, "operation "+strings.Join(names, ", "))
+		operations := "operation " + strings.Join(names, ", ")
+		if operationsStillRunning {
+			operations += " still running"
+		}
+		details = append(details, operations)
 	}
 	if len(c.recreating) > 0 {
 		details = append(details, "still being recreated: "+utils.DescribeRecreatingInstances(c.recreating))
@@ -506,7 +512,7 @@ func recreationOverdue(state *NodePoolTerminateInstancesState, check recreations
 		return nil
 	}
 	return extension_kit.ToError(fmt.Sprintf("Recreation of %d instance(s) in GKE node pool \"%s/%s\" not done after %s", countInstances(state), state.ClusterName, state.NodePoolName, utils.DescribeDuration(recreationTimeLimit)),
-		errors.New(check.details()))
+		errors.New(check.details(true)))
 }
 
 // followedRecreations returns the recreations that are neither failed nor done.

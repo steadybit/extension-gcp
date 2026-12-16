@@ -497,7 +497,7 @@ func TestNodePoolTerminate_Status_RecreationTimeLimit(t *testing.T) {
 		var extensionError extension_kit.ExtensionError
 		require.ErrorAs(t, err, &extensionError)
 		assert.Equal(t, "Recreation of 3 instance(s) in GKE node pool \"prod/default-pool\" not done after 30 minutes", extensionError.Title)
-		assert.Equal(t, "operation \"op-b\"; still being recreated: \"vm-c2\" (CREATING)", *extensionError.Detail)
+		assert.Equal(t, "operation \"op-b\" still running; still being recreated: \"vm-c2\" (CREATING)", *extensionError.Detail)
 	})
 
 	t.Run("shortened limit", func(t *testing.T) {
