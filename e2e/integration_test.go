@@ -116,8 +116,8 @@ func testStopAction(server *mockGcpServer) func(t *testing.T, m *e2e.Minikube, e
 			nil,
 		)
 		require.NoError(t, err)
-		// The action is instantaneous (no status poll, no stop hook) so exec.Wait() would
-		// block forever. Cancelling releases the harness goroutine immediately.
+		// Only the stop request is checked here, not how the step ends. Cancelling releases
+		// the harness goroutine immediately.
 		defer func() { _ = exec.Cancel() }()
 
 		require.Eventually(t, func() bool {

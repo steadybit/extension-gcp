@@ -7,9 +7,11 @@ package extnat
 import (
 	"context"
 	"fmt"
+	"time"
 
 	compute "cloud.google.com/go/compute/apiv1"
 	"cloud.google.com/go/compute/apiv1/computepb"
+	"github.com/googleapis/gax-go/v2"
 	"github.com/rs/zerolog/log"
 	"github.com/steadybit/action-kit/go/action_kit_api/v2"
 	"github.com/steadybit/action-kit/go/action_kit_sdk"
@@ -40,18 +42,56 @@ type CloudNatDisassociateState struct {
 	// the other modes NAT every subnet in the region without populating an
 	// explicit list, so this field stays 0 there.
 	SubnetCount int
+	// RemovalOperation is the regional operation GCP started on Start to remove the NAT. Its Done flag is set
+	// once the removal was reported, so it is reported only once.
+	RemovalOperation utils.ComputeOperation
+	// ReadFailures counts the failed lookups of the removal operation in a row, see utils.ToleratedReadFailure.
+	ReadFailures int
 }
 
+// routersApi is the part of the Compute Engine API the Cloud NAT attack uses.
+type routersApi interface {
+	Get(ctx context.Context, req *computepb.GetRouterRequest, opts ...gax.CallOption) (*computepb.Router, error)
+	Patch(ctx context.Context, req *computepb.PatchRouterRequest, opts ...gax.CallOption) (*computepb.Operation, error)
+	GetRegionOperation(ctx context.Context, req *computepb.GetRegionOperationRequest, opts ...gax.CallOption) (*computepb.Operation, error)
+}
+
+// routersClient adapts the Compute Engine clients to routersApi.
+type routersClient struct {
+	*compute.RoutersClient
+	operations *compute.RegionOperationsClient
+}
+
+func (c *routersClient) Patch(ctx context.Context, req *computepb.PatchRouterRequest, opts ...gax.CallOption) (*computepb.Operation, error) {
+	return utils.OperationProto(c.RoutersClient.Patch(ctx, req, opts...))
+}
+
+func (c *routersClient) GetRegionOperation(ctx context.Context, req *computepb.GetRegionOperationRequest, opts ...gax.CallOption) (*computepb.Operation, error) {
+	return c.operations.Get(ctx, req, opts...)
+}
+
+type routersClientProvider func(ctx context.Context, projectID string) (routersApi, func(), error)
+
+const (
+	// defaultRestoreWait bounds how long Stop waits for GCP to restore the NAT: the agent gives up on a request
+	// after 30 seconds.
+	defaultRestoreWait  = 20 * time.Second
+	defaultPollInterval = 2 * time.Second
+)
+
 type cloudNatDisassociateAttack struct {
-	clientProvider func(ctx context.Context, projectID string) (*compute.RoutersClient, func(), error)
+	clientProvider routersClientProvider
+	restoreWait    time.Duration
+	pollInterval   time.Duration
 }
 
 var _ action_kit_sdk.Action[CloudNatDisassociateState] = (*cloudNatDisassociateAttack)(nil)
+var _ action_kit_sdk.ActionWithStatus[CloudNatDisassociateState] = (*cloudNatDisassociateAttack)(nil)
 var _ action_kit_sdk.ActionWithStop[CloudNatDisassociateState] = (*cloudNatDisassociateAttack)(nil)
 
 func NewCloudNatDisassociateAction() action_kit_sdk.ActionWithStop[CloudNatDisassociateState] {
 	return &cloudNatDisassociateAttack{
-		clientProvider: func(ctx context.Context, projectID string) (*compute.RoutersClient, func(), error) {
+		clientProvider: func(ctx context.Context, projectID string) (routersApi, func(), error) {
 			access, err := utils.GetGcpAccess(projectID)
 			if err != nil {
 				return nil, nil, err
@@ -60,8 +100,18 @@ func NewCloudNatDisassociateAction() action_kit_sdk.ActionWithStop[CloudNatDisas
 			if err != nil {
 				return nil, nil, err
 			}
-			return c, func() { _ = c.Close() }, nil
+			ops, err := compute.NewRegionOperationsRESTClient(ctx, access.ClientOptions...)
+			if err != nil {
+				_ = c.Close()
+				return nil, nil, err
+			}
+			return &routersClient{RoutersClient: c, operations: ops}, func() {
+				_ = c.Close()
+				_ = ops.Close()
+			}, nil
 		},
+		restoreWait:  defaultRestoreWait,
+		pollInterval: defaultPollInterval,
 	}
 }
 
@@ -101,7 +151,8 @@ func (a *cloudNatDisassociateAttack) Describe() action_kit_api.ActionDescription
 				Required:     extutil.Ptr(true),
 			},
 		},
-		Stop: extutil.Ptr(action_kit_api.MutatingEndpointReference{}),
+		Status: extutil.Ptr(action_kit_api.MutatingEndpointReferenceWithCallInterval{CallInterval: extutil.Ptr("5s")}),
+		Stop:   extutil.Ptr(action_kit_api.MutatingEndpointReference{}),
 	}
 }
 
@@ -160,7 +211,7 @@ func populatePrepareTarget(state *CloudNatDisassociateState, request action_kit_
 	return nil
 }
 
-func fetchRouter(ctx context.Context, provider func(ctx context.Context, projectID string) (*compute.RoutersClient, func(), error), state *CloudNatDisassociateState) (*computepb.Router, error) {
+func fetchRouter(ctx context.Context, provider routersClientProvider, state *CloudNatDisassociateState) (*computepb.Router, error) {
 	client, closer, err := provider(ctx, state.ProjectID)
 	if err != nil {
 		return nil, extension_kit.ToError(fmt.Sprintf("Failed to create Routers client for project %s", state.ProjectID), err)
@@ -186,28 +237,159 @@ func findNat(router *computepb.Router, natName string) *computepb.RouterNat {
 }
 
 func (a *cloudNatDisassociateAttack) Start(ctx context.Context, state *CloudNatDisassociateState) (*action_kit_api.StartResult, error) {
-	if err := removeNat(ctx, a.clientProvider, state); err != nil {
+	client, closer, err := a.clientProvider(ctx, state.ProjectID)
+	if err != nil {
 		return nil, extension_kit.ToError(fmt.Sprintf("Failed to remove Cloud NAT %s/%s", state.RouterName, state.NatName), err)
 	}
-	return &action_kit_api.StartResult{
-		Messages: extutil.Ptr([]action_kit_api.Message{{
-			Level:   extutil.Ptr(action_kit_api.Info),
-			Message: fmt.Sprintf("Removed Cloud NAT %s/%s (%s); traffic in those subnets loses NAT egress until Stop restores it", state.RouterName, state.NatName, natCoverageDescription(state.SourceMode, state.SubnetCount)),
-		}}),
-	}, nil
+	defer closer()
+	op, err := removeNat(ctx, client, state)
+	if err != nil {
+		return nil, extension_kit.ToError(fmt.Sprintf("Failed to remove Cloud NAT %s/%s", state.RouterName, state.NatName), err)
+	}
+	if op == nil {
+		// Already removed by a prior Start invocation.
+		state.RemovalOperation = utils.ComputeOperation{Done: true}
+		return &action_kit_api.StartResult{Messages: natMessages(action_kit_api.Info, natRemovedMessage(state))}, nil
+	}
+	state.RemovalOperation = utils.ComputeOperation{Name: op.GetName(), Project: state.ProjectID, Region: state.Region}
+	if utils.ComputeOperationDone(op) {
+		if err := finishNatRemoval(state, op); err != nil {
+			return nil, err
+		}
+		return &action_kit_api.StartResult{Messages: natMessages(action_kit_api.Info, natRemovedMessage(state))}, nil
+	}
+	return &action_kit_api.StartResult{Messages: natMessages(action_kit_api.Info,
+		fmt.Sprintf("Removal of Cloud NAT \"%s/%s\" (%s) requested; the fault is active once GCP has completed it.", state.RouterName, state.NatName, natCoverageDescription(state.SourceMode, state.SubnetCount)))}, nil
 }
 
+// Status follows the removal operation until GCP has finished it and reports the removal once. The step itself
+// ends with its duration.
+func (a *cloudNatDisassociateAttack) Status(ctx context.Context, state *CloudNatDisassociateState) (*action_kit_api.StatusResult, error) {
+	if state.RemovalOperation.Done || state.RemovalOperation.Name == "" {
+		return &action_kit_api.StatusResult{Completed: false}, nil
+	}
+	client, closer, err := a.clientProvider(ctx, state.ProjectID)
+	if err != nil {
+		return a.toleratedStatusFailure(state, extension_kit.ToError(fmt.Sprintf("Failed to create Routers client for project %s", state.ProjectID), err))
+	}
+	defer closer()
+	op, err := client.GetRegionOperation(ctx, &computepb.GetRegionOperationRequest{
+		Project:   state.RemovalOperation.Project,
+		Region:    state.RemovalOperation.Region,
+		Operation: state.RemovalOperation.Name,
+	})
+	if err != nil {
+		return a.toleratedStatusFailure(state, extension_kit.ToError(fmt.Sprintf("Failed to check operation \"%s\" of Cloud NAT \"%s/%s\"", state.RemovalOperation.Name, state.RouterName, state.NatName), err))
+	}
+	state.ReadFailures = 0
+	if !utils.ComputeOperationDone(op) {
+		return &action_kit_api.StatusResult{Completed: false}, nil
+	}
+	if err := finishNatRemoval(state, op); err != nil {
+		return nil, err
+	}
+	return &action_kit_api.StatusResult{Completed: false, Messages: natMessages(action_kit_api.Info, natRemovedMessage(state))}, nil
+}
+
+func (a *cloudNatDisassociateAttack) toleratedStatusFailure(state *CloudNatDisassociateState, err error) (*action_kit_api.StatusResult, error) {
+	target := fmt.Sprintf("Cloud NAT %s/%s/%s/%s, operation %s", state.ProjectID, state.Region, state.RouterName, state.NatName, state.RemovalOperation.Name)
+	if err := utils.ToleratedReadFailure(&state.ReadFailures, err, target); err != nil {
+		return nil, err
+	}
+	return &action_kit_api.StatusResult{Completed: false}, nil
+}
+
+// Stop restores the NAT and waits for GCP to complete the restore, but not longer than restoreWait after sending the
+// request, so the call stays within the agent's timeout. A restore that isn't done by then is reported as error, so
+// the agent retries the stop; restoring is idempotent.
 func (a *cloudNatDisassociateAttack) Stop(ctx context.Context, state *CloudNatDisassociateState) (*action_kit_api.StopResult, error) {
-	if err := restoreNat(ctx, a.clientProvider, state); err != nil {
+	failed := func(err error) (*action_kit_api.StopResult, error) {
 		log.Error().Err(err).Msgf("Failed to restore Cloud NAT %s/%s", state.RouterName, state.NatName)
 		return nil, extension_kit.ToError(fmt.Sprintf("Failed to restore Cloud NAT %s/%s", state.RouterName, state.NatName), err)
 	}
-	return &action_kit_api.StopResult{
-		Messages: extutil.Ptr([]action_kit_api.Message{{
-			Level:   extutil.Ptr(action_kit_api.Info),
-			Message: fmt.Sprintf("Restored Cloud NAT %s/%s (%s)", state.RouterName, state.NatName, natCoverageDescription(state.SourceMode, state.SubnetCount)),
-		}}),
-	}, nil
+	client, closer, err := a.clientProvider(ctx, state.ProjectID)
+	if err != nil {
+		return failed(err)
+	}
+	defer closer()
+	op, err := restoreNat(ctx, client, state)
+	if err != nil {
+		return failed(err)
+	}
+	if op != nil {
+		op, err = a.waitForRestore(ctx, client, state, op)
+		if err != nil {
+			return failed(err)
+		}
+		if !utils.ComputeOperationDone(op) {
+			log.Warn().Str("operation", op.GetName()).Msgf("Restore of Cloud NAT %s/%s is still running in GCP", state.RouterName, state.NatName)
+			return nil, extension_kit.ToError(fmt.Sprintf("Restore of Cloud NAT \"%s/%s\" is still running in GCP", state.RouterName, state.NatName),
+				fmt.Errorf("operation %q isn't done after waiting %s", op.GetName(), a.restoreWaitOrDefault()))
+		}
+	}
+	return &action_kit_api.StopResult{Messages: natMessages(action_kit_api.Info,
+		fmt.Sprintf("Cloud NAT \"%s/%s\" restored (%s).", state.RouterName, state.NatName, natCoverageDescription(state.SourceMode, state.SubnetCount)))}, nil
+}
+
+// waitForRestore follows the restore operation until GCP has finished it or restoreWait has passed, and returns the
+// operation as last seen; one that isn't done yet is still running in GCP. A failed lookup is retried until then.
+func (a *cloudNatDisassociateAttack) waitForRestore(ctx context.Context, client routersApi, state *CloudNatDisassociateState, op *computepb.Operation) (*computepb.Operation, error) {
+	waitCtx, cancel := context.WithTimeout(ctx, a.restoreWaitOrDefault())
+	defer cancel()
+	for !utils.ComputeOperationDone(op) {
+		select {
+		case <-waitCtx.Done():
+			return op, nil
+		case <-time.After(a.pollIntervalOrDefault()):
+		}
+		next, err := client.GetRegionOperation(waitCtx, &computepb.GetRegionOperationRequest{
+			Project:   state.ProjectID,
+			Region:    state.Region,
+			Operation: op.GetName(),
+		})
+		if err != nil {
+			if waitCtx.Err() == nil {
+				log.Warn().Err(err).Str("operation", op.GetName()).Msgf("Failed to check the restore of Cloud NAT %s/%s; checking again.", state.RouterName, state.NatName)
+			}
+			continue
+		}
+		op = next
+	}
+	if err := utils.ComputeOperationError(op); err != nil {
+		return nil, fmt.Errorf("patch router %s in project %s, region %s (operation %q): %w", state.RouterName, state.ProjectID, state.Region, op.GetName(), err)
+	}
+	return op, nil
+}
+
+// finishNatRemoval marks the finished removal as reported and returns its error, if GCP reported one.
+func finishNatRemoval(state *CloudNatDisassociateState, op *computepb.Operation) error {
+	state.RemovalOperation.Done = true
+	if err := utils.ComputeOperationError(op); err != nil {
+		return extension_kit.ToError(fmt.Sprintf("Removal of Cloud NAT \"%s/%s\" failed in GCP (operation \"%s\")", state.RouterName, state.NatName, state.RemovalOperation.Name), err)
+	}
+	return nil
+}
+
+func natRemovedMessage(state *CloudNatDisassociateState) string {
+	return fmt.Sprintf("Cloud NAT \"%s/%s\" removed (%s); VMs in its subnetworks have no NAT egress until the NAT is restored.", state.RouterName, state.NatName, natCoverageDescription(state.SourceMode, state.SubnetCount))
+}
+
+func natMessages(level action_kit_api.MessageLevel, message string) *action_kit_api.Messages {
+	return extutil.Ptr(action_kit_api.Messages{{Level: extutil.Ptr(level), Message: message}})
+}
+
+func (a *cloudNatDisassociateAttack) restoreWaitOrDefault() time.Duration {
+	if a.restoreWait > 0 {
+		return a.restoreWait
+	}
+	return defaultRestoreWait
+}
+
+func (a *cloudNatDisassociateAttack) pollIntervalOrDefault() time.Duration {
+	if a.pollInterval > 0 {
+		return a.pollInterval
+	}
+	return defaultPollInterval
 }
 
 // removeNat fetches the router, drops the target NAT from its Nats[] list,
@@ -218,15 +400,10 @@ func (a *cloudNatDisassociateAttack) Stop(ctx context.Context, state *CloudNatDi
 // removal), we return nil rather than erroring — the desired end state
 // (NAT absent) is already achieved. Mirrors restoreNat's replace-or-append
 // symmetry.
-func removeNat(ctx context.Context, provider func(ctx context.Context, projectID string) (*compute.RoutersClient, func(), error), state *CloudNatDisassociateState) error {
-	client, closer, err := provider(ctx, state.ProjectID)
-	if err != nil {
-		return err
-	}
-	defer closer()
+func removeNat(ctx context.Context, client routersApi, state *CloudNatDisassociateState) (*computepb.Operation, error) {
 	router, err := client.Get(ctx, &computepb.GetRouterRequest{Project: state.ProjectID, Region: state.Region, Router: state.RouterName})
 	if err != nil {
-		return fmt.Errorf("get router: %w", err)
+		return nil, fmt.Errorf("get router: %w", err)
 	}
 	kept := make([]*computepb.RouterNat, 0, len(router.GetNats()))
 	found := false
@@ -240,41 +417,41 @@ func removeNat(ctx context.Context, provider func(ctx context.Context, projectID
 	if !found {
 		// Already removed by a prior Start invocation — nothing to do.
 		log.Info().Msgf("Cloud NAT %s/%s already absent — treating remove as no-op success", state.RouterName, state.NatName)
-		return nil
+		return nil, nil
 	}
 	router.Nats = kept
-	_, err = client.Patch(ctx, &computepb.PatchRouterRequest{
+	return client.Patch(ctx, &computepb.PatchRouterRequest{
 		Project:        state.ProjectID,
 		Region:         state.Region,
 		Router:         state.RouterName,
 		RouterResource: router,
 	})
-	return err
 }
 
 // restoreNat fetches the router and re-appends the snapshotted NAT. If a NAT
 // with the same name already exists (e.g. Stop retried after a partial
-// success), replace it with the snapshot rather than duplicating.
-func restoreNat(ctx context.Context, provider func(ctx context.Context, projectID string) (*compute.RoutersClient, func(), error), state *CloudNatDisassociateState) error {
+// success), replace it with the snapshot rather than duplicating; if it equals
+// the snapshot already, there is nothing to patch and it returns no operation.
+// A patch GCP rejects, e.g. because an earlier patch is still pending, is
+// returned as error, so the agent retries the stop.
+func restoreNat(ctx context.Context, client routersApi, state *CloudNatDisassociateState) (*computepb.Operation, error) {
 	if len(state.NatSnapshot) == 0 {
-		return fmt.Errorf("no NAT snapshot to restore")
+		return nil, fmt.Errorf("no NAT snapshot to restore")
 	}
 	original := &computepb.RouterNat{}
 	if err := proto.Unmarshal(state.NatSnapshot, original); err != nil {
-		return fmt.Errorf("unmarshal NAT snapshot: %w", err)
+		return nil, fmt.Errorf("unmarshal NAT snapshot: %w", err)
 	}
-	client, closer, err := provider(ctx, state.ProjectID)
-	if err != nil {
-		return err
-	}
-	defer closer()
 	router, err := client.Get(ctx, &computepb.GetRouterRequest{Project: state.ProjectID, Region: state.Region, Router: state.RouterName})
 	if err != nil {
-		return fmt.Errorf("get router: %w", err)
+		return nil, fmt.Errorf("get router: %w", err)
 	}
 	replaced := false
 	for i, nat := range router.GetNats() {
 		if nat.GetName() == state.NatName {
+			if proto.Equal(nat, original) {
+				return nil, nil
+			}
 			router.Nats[i] = original
 			replaced = true
 			break
@@ -290,13 +467,9 @@ func restoreNat(ctx context.Context, provider func(ctx context.Context, projectI
 		RouterResource: router,
 	})
 	if err != nil {
-		return err
+		return nil, fmt.Errorf("patch router: %w", err)
 	}
-	// Wait for the patch to complete, so Stop neither reports "restored" too early nor misses an async failure.
-	if err := op.Wait(ctx); err != nil {
-		return fmt.Errorf("wait for router %s in project %s, region %s to be patched: %w", state.RouterName, state.ProjectID, state.Region, err)
-	}
-	return nil
+	return op, nil
 }
 
 func mustHave(attrs map[string][]string, key string) string {
