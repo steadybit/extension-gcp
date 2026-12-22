@@ -5,7 +5,10 @@
 package extmemorystore
 
 import (
+	"cloud.google.com/go/redis/apiv1/redispb"
 	"context"
+	"errors"
+	"github.com/googleapis/gax-go/v2"
 	"testing"
 
 	"github.com/steadybit/action-kit/go/action_kit_api/v2"
@@ -120,4 +123,31 @@ func TestMustHaveAttr(t *testing.T) {
 	assert.Equal(t, "value", mustHaveAttr(attrs, "present"))
 	assert.Equal(t, "", mustHaveAttr(attrs, "missing"))
 	assert.Equal(t, "", mustHaveAttr(attrs, "empty"))
+}
+
+type fakeRedisOperation struct {
+	done bool
+	err  error
+}
+
+func (o fakeRedisOperation) Name() string { return "op-1" }
+func (o fakeRedisOperation) Done() bool   { return o.done }
+func (o fakeRedisOperation) Poll(context.Context, ...gax.CallOption) (*redispb.Instance, error) {
+	if !o.done {
+		panic("a running operation must not be polled")
+	}
+	return nil, o.err
+}
+
+func TestAcceptedRedisOperation(t *testing.T) {
+	accepted, err := acceptedRedisOperation(context.Background(), fakeRedisOperation{})
+	assert.NoError(t, err)
+	assert.Equal(t, `GCP runs it as operation "op-1".`, accepted)
+
+	accepted, err = acceptedRedisOperation(context.Background(), fakeRedisOperation{done: true})
+	assert.NoError(t, err)
+	assert.Equal(t, `GCP has already completed it (operation "op-1").`, accepted)
+
+	_, err = acceptedRedisOperation(context.Background(), fakeRedisOperation{done: true, err: errors.New("no replica")})
+	assert.EqualError(t, err, "no replica")
 }

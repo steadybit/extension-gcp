@@ -5,7 +5,11 @@
 package extgke
 
 import (
+	compute "cloud.google.com/go/compute/apiv1"
 	"context"
+	"google.golang.org/api/option"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	"github.com/steadybit/action-kit/go/action_kit_api/v2"
@@ -102,4 +106,35 @@ func TestGkeMustHave(t *testing.T) {
 	assert.Equal(t, "value", mustHave(attrs, "present"))
 	assert.Equal(t, "", mustHave(attrs, "missing"))
 	assert.Equal(t, "", mustHave(attrs, "empty"))
+}
+
+// gcpAnswering returns client options for a server that answers every request with the given body.
+func gcpAnswering(t *testing.T, body string) []option.ClientOption {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(body))
+	}))
+	t.Cleanup(server.Close)
+	return []option.ClientOption{option.WithEndpoint(server.URL), option.WithoutAuthentication()}
+}
+
+func startAnswering(t *testing.T, body string) (*action_kit_api.StartResult, error) {
+	options := gcpAnswering(t, body)
+	a := &nodePoolTerminateInstancesAttack{migClientProvider: func(ctx context.Context, _ string) (migInstancesApi, func(), error) {
+		c, err := compute.NewInstanceGroupManagersRESTClient(ctx, options...)
+		return c, func() {}, err
+	}}
+	return a.Start(context.Background(), &NodePoolTerminateInstancesState{ProjectID: "p", ClusterName: "c", NodePoolName: "np", InstancesByMig: map[string][]string{"z/mig": {"i-1"}}})
+}
+
+func TestNodePoolTerminate_Start_ReportsOperation(t *testing.T) {
+	result, err := startAnswering(t, `{"name":"op-1","status":"RUNNING"}`)
+	require.NoError(t, err)
+	require.Len(t, *result.Messages, 2)
+	assert.Equal(t, `Recreation of 1 instance(s) in MIG z/mig requested. GCP runs it as operation "op-1" (status RUNNING).`, (*result.Messages)[0].Message)
+}
+
+func TestNodePoolTerminate_Start_AlreadyFailed(t *testing.T) {
+	_, err := startAnswering(t, `{"name":"op-1","status":"DONE","error":{"errors":[{"code":"QUOTA","message":"exceeded"}]}}`)
+	assert.ErrorContains(t, err, "QUOTA: exceeded")
 }

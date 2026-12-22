@@ -188,7 +188,8 @@ func TestGcpVirtualMachineStateAction_Suspend(t *testing.T) {
 
 	// Then
 	assert.NoError(t, err)
-	assert.Nil(t, result)
+	require.NotNil(t, result)
+	assert.Contains(t, (*result.Messages)[0].Message, "of VM \"my-vm\" requested. GCP accepted the request.")
 
 	api.AssertExpectations(t)
 }
@@ -217,7 +218,8 @@ func TestGcpVirtualMachineStateAction_Delete(t *testing.T) {
 
 	// Then
 	assert.NoError(t, err)
-	assert.Nil(t, result)
+	require.NotNil(t, result)
+	assert.Contains(t, (*result.Messages)[0].Message, "of VM \"my-vm\" requested. GCP accepted the request.")
 
 	api.AssertExpectations(t)
 }
@@ -246,7 +248,8 @@ func TestGcpVirtualMachineStateAction_Stop(t *testing.T) {
 
 	// Then
 	assert.NoError(t, err)
-	assert.Nil(t, result)
+	require.NotNil(t, result)
+	assert.Contains(t, (*result.Messages)[0].Message, "of VM \"my-vm\" requested. GCP accepted the request.")
 
 	api.AssertExpectations(t)
 }
@@ -275,7 +278,8 @@ func TestGcpVirtualMachineStateAction_Reset(t *testing.T) {
 
 	// Then
 	assert.NoError(t, err)
-	assert.Nil(t, result)
+	require.NotNil(t, result)
+	assert.Contains(t, (*result.Messages)[0].Message, "of VM \"my-vm\" requested. GCP accepted the request.")
 
 	api.AssertExpectations(t)
 }
@@ -304,7 +308,8 @@ func TestGcpVirtualMachineStateAction_Start(t *testing.T) {
 
 	// Then
 	assert.NoError(t, err)
-	assert.Nil(t, result)
+	require.NotNil(t, result)
+	assert.Contains(t, (*result.Messages)[0].Message, "of VM \"my-vm\" requested. GCP accepted the request.")
 
 	api.AssertExpectations(t)
 }
