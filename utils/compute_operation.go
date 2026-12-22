@@ -14,11 +14,10 @@ import (
 )
 
 // ComputeOperation identifies a Compute Engine long-running operation, so a later Status or Stop request can look it
-// up again. Zonal operations carry the zone, regional operations the region.
+// up again.
 type ComputeOperation struct {
 	Name    string
 	Project string
-	Zone    string `json:",omitempty"`
 	Region  string `json:",omitempty"`
 	// Done is set once the operation's outcome was reported.
 	Done bool `json:",omitempty"`
