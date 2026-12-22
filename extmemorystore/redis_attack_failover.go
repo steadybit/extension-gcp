@@ -10,6 +10,7 @@ import (
 
 	redis "cloud.google.com/go/redis/apiv1"
 	"cloud.google.com/go/redis/apiv1/redispb"
+	"github.com/googleapis/gax-go/v2"
 	"github.com/steadybit/action-kit/go/action_kit_api/v2"
 	"github.com/steadybit/action-kit/go/action_kit_sdk"
 	"github.com/steadybit/extension-gcp/utils"
@@ -140,19 +141,41 @@ func (a *redisFailoverAttack) Start(ctx context.Context, state *RedisFailoverSta
 		return nil, extension_kit.ToError(fmt.Sprintf("Unknown dataProtectionMode %q at Start; expected FORCE_DATA_LOSS or LIMITED_DATA_LOSS", state.DataProtectionMode), nil)
 	}
 	// FailoverInstance returns a long-running operation; we don't wait — chaos = fire-and-forget.
-	_, err = client.FailoverInstance(ctx, &redispb.FailoverInstanceRequest{
+	op, err := client.FailoverInstance(ctx, &redispb.FailoverInstanceRequest{
 		Name:               state.InstanceName,
 		DataProtectionMode: mode,
 	})
 	if err != nil {
 		return nil, extension_kit.ToError(fmt.Sprintf("Failed to trigger Memorystore failover for %s", state.InstanceID), err)
 	}
+	accepted, err := acceptedRedisOperation(ctx, op)
+	if err != nil {
+		return nil, extension_kit.ToError(fmt.Sprintf("Memorystore failover for %s failed", state.InstanceID), err)
+	}
 	return &action_kit_api.StartResult{
 		Messages: extutil.Ptr([]action_kit_api.Message{{
 			Level:   extutil.Ptr(action_kit_api.Info),
-			Message: fmt.Sprintf("Failover triggered for Memorystore Redis instance %s", state.InstanceID),
+			Message: fmt.Sprintf("Failover triggered for Memorystore Redis instance %s. %s", state.InstanceID, accepted),
 		}}),
 	}, nil
+}
+
+type redisOperation interface {
+	Name() string
+	Done() bool
+	Poll(ctx context.Context, opts ...gax.CallOption) (*redispb.Instance, error)
+}
+
+// acceptedRedisOperation describes the operation GCP created for the request, or returns its error if it has already
+// failed.
+func acceptedRedisOperation(ctx context.Context, op redisOperation) (string, error) {
+	if op.Done() {
+		// Poll doesn't call GCP for an operation that is done, it returns the operation's outcome.
+		if _, err := op.Poll(ctx); err != nil {
+			return "", err
+		}
+	}
+	return utils.AcceptedOperation(op.Name(), "", op.Done()), nil
 }
 
 func mustHaveAttr(attrs map[string][]string, key string) string {

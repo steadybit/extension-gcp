@@ -18,6 +18,7 @@ import (
 	"github.com/steadybit/extension-gcp/utils"
 	extension_kit "github.com/steadybit/extension-kit"
 	"github.com/steadybit/extension-kit/extbuild"
+	"github.com/steadybit/extension-kit/extutil"
 )
 
 type virtualMachineStateAction struct {
@@ -145,32 +146,33 @@ func (e *virtualMachineStateAction) Start(ctx context.Context, state *VirtualMac
 	defer closer()
 
 	started := time.Now()
+	var op *compute.Operation
 	if state.Action == "reset" {
-		_, err = client.Reset(ctx, &computepb.ResetInstanceRequest{
+		op, err = client.Reset(ctx, &computepb.ResetInstanceRequest{
 			Zone:     state.Zone,
 			Project:  state.ProjectId,
 			Instance: state.VmName,
 		})
 	} else if state.Action == "stop" {
-		_, err = client.Stop(ctx, &computepb.StopInstanceRequest{
+		op, err = client.Stop(ctx, &computepb.StopInstanceRequest{
 			Zone:     state.Zone,
 			Project:  state.ProjectId,
 			Instance: state.VmName,
 		})
 	} else if state.Action == "delete" {
-		_, err = client.Delete(ctx, &computepb.DeleteInstanceRequest{
+		op, err = client.Delete(ctx, &computepb.DeleteInstanceRequest{
 			Zone:     state.Zone,
 			Project:  state.ProjectId,
 			Instance: state.VmName,
 		})
 	} else if state.Action == "suspend" {
-		_, err = client.Suspend(ctx, &computepb.SuspendInstanceRequest{
+		op, err = client.Suspend(ctx, &computepb.SuspendInstanceRequest{
 			Zone:     state.Zone,
 			Project:  state.ProjectId,
 			Instance: state.VmName,
 		})
 	} else if state.Action == "start" {
-		_, err = client.Start(ctx, &computepb.StartInstanceRequest{
+		op, err = client.Start(ctx, &computepb.StartInstanceRequest{
 			Zone:     state.Zone,
 			Project:  state.ProjectId,
 			Instance: state.VmName,
@@ -179,6 +181,7 @@ func (e *virtualMachineStateAction) Start(ctx context.Context, state *VirtualMac
 		return nil, extension_kit.ToError(fmt.Sprintf("Unknown state change attack \"%s\"", state.Action), nil)
 	}
 
+	accepted, err := utils.AcceptedComputeOperation(op, err)
 	if err != nil {
 		// The agent may already have given up on this request: the call is then cancelled
 		// by its deadline, and this line is the only record of how long GCP took and why.
@@ -192,7 +195,12 @@ func (e *virtualMachineStateAction) Start(ctx context.Context, state *VirtualMac
 		return nil, extension_kit.ToError(fmt.Sprintf("Failed to execute state change attack \"%s\" on VM \"%s\"", state.Action, state.VmName), err)
 	}
 
-	return nil, nil
+	return &action_kit_api.StartResult{
+		Messages: extutil.Ptr([]action_kit_api.Message{{
+			Level:   extutil.Ptr(action_kit_api.Info),
+			Message: fmt.Sprintf("State change \"%s\" of VM \"%s\" requested. %s", state.Action, state.VmName, accepted),
+		}}),
+	}, nil
 }
 
 func defaultClientProvider(ctx context.Context, projectID string) (virtualMachineStateChangeApi, func(), error) {

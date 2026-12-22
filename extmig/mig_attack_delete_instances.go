@@ -260,6 +260,7 @@ func (a *migDeleteInstancesAttack) Start(ctx context.Context, state *MigDeleteIn
 	if len(state.Instances) == 0 {
 		return nil, extension_kit.ToError("No instances selected for recreation", nil)
 	}
+	var accepted string
 	switch state.Scope {
 	case "zonal":
 		client, closer, err := a.zonalClientProvider(ctx, state.ProjectID)
@@ -267,7 +268,7 @@ func (a *migDeleteInstancesAttack) Start(ctx context.Context, state *MigDeleteIn
 			return nil, extension_kit.ToError(fmt.Sprintf("Failed to create MIG client for project %s", state.ProjectID), err)
 		}
 		defer closer()
-		_, err = client.RecreateInstances(ctx, &computepb.RecreateInstancesInstanceGroupManagerRequest{
+		op, err := client.RecreateInstances(ctx, &computepb.RecreateInstancesInstanceGroupManagerRequest{
 			Project:              state.ProjectID,
 			Zone:                 state.Location,
 			InstanceGroupManager: state.MigName,
@@ -275,6 +276,7 @@ func (a *migDeleteInstancesAttack) Start(ctx context.Context, state *MigDeleteIn
 				Instances: state.Instances,
 			},
 		})
+		accepted, err = utils.AcceptedComputeOperation(op, err)
 		if err != nil {
 			return nil, extension_kit.ToError(fmt.Sprintf("Failed to recreate instances in MIG %s/%s", state.Location, state.MigName), err)
 		}
@@ -284,7 +286,7 @@ func (a *migDeleteInstancesAttack) Start(ctx context.Context, state *MigDeleteIn
 			return nil, extension_kit.ToError(fmt.Sprintf("Failed to create regional MIG client for project %s", state.ProjectID), err)
 		}
 		defer closer()
-		_, err = client.RecreateInstances(ctx, &computepb.RecreateInstancesRegionInstanceGroupManagerRequest{
+		op, err := client.RecreateInstances(ctx, &computepb.RecreateInstancesRegionInstanceGroupManagerRequest{
 			Project:              state.ProjectID,
 			Region:               state.Location,
 			InstanceGroupManager: state.MigName,
@@ -292,6 +294,7 @@ func (a *migDeleteInstancesAttack) Start(ctx context.Context, state *MigDeleteIn
 				Instances: state.Instances,
 			},
 		})
+		accepted, err = utils.AcceptedComputeOperation(op, err)
 		if err != nil {
 			return nil, extension_kit.ToError(fmt.Sprintf("Failed to recreate instances in regional MIG %s/%s", state.Location, state.MigName), err)
 		}
@@ -301,7 +304,7 @@ func (a *migDeleteInstancesAttack) Start(ctx context.Context, state *MigDeleteIn
 	return &action_kit_api.StartResult{
 		Messages: extutil.Ptr([]action_kit_api.Message{{
 			Level:   extutil.Ptr(action_kit_api.Info),
-			Message: fmt.Sprintf("Recreation requested for %d instance(s) in MIG %s/%s. The MIG's targetSize is preserved.", len(state.Instances), state.Location, state.MigName),
+			Message: fmt.Sprintf("Recreation requested for %d instance(s) in MIG %s/%s. %s The MIG's targetSize is preserved.", len(state.Instances), state.Location, state.MigName, accepted),
 		}}),
 	}, nil
 }

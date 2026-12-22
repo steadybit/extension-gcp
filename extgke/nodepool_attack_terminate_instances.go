@@ -254,9 +254,10 @@ func (a *nodePoolTerminateInstancesAttack) Start(ctx context.Context, state *Nod
 	}
 	defer closer()
 	total := 0
+	messages := make([]action_kit_api.Message, 0, len(state.InstancesByMig)+1)
 	for key, urls := range state.InstancesByMig {
 		zone, name, _ := strings.Cut(key, "/")
-		_, err := client.RecreateInstances(ctx, &computepb.RecreateInstancesInstanceGroupManagerRequest{
+		op, err := client.RecreateInstances(ctx, &computepb.RecreateInstancesInstanceGroupManagerRequest{
 			Project:              state.ProjectID,
 			Zone:                 zone,
 			InstanceGroupManager: name,
@@ -264,17 +265,21 @@ func (a *nodePoolTerminateInstancesAttack) Start(ctx context.Context, state *Nod
 				Instances: urls,
 			},
 		})
+		accepted, err := utils.AcceptedComputeOperation(op, err)
 		if err != nil {
 			return nil, extension_kit.ToError(fmt.Sprintf("Failed to recreate instances in MIG %s/%s", zone, name), err)
 		}
 		total += len(urls)
-	}
-	return &action_kit_api.StartResult{
-		Messages: extutil.Ptr([]action_kit_api.Message{{
+		messages = append(messages, action_kit_api.Message{
 			Level:   extutil.Ptr(action_kit_api.Info),
-			Message: fmt.Sprintf("Recreation requested for %d instance(s) in GKE node pool %s/%s. The node pool's size is preserved.", total, state.ClusterName, state.NodePoolName),
-		}}),
-	}, nil
+			Message: fmt.Sprintf("Recreation of %d instance(s) in MIG %s/%s requested. %s", len(urls), zone, name, accepted),
+		})
+	}
+	messages = append(messages, action_kit_api.Message{
+		Level:   extutil.Ptr(action_kit_api.Info),
+		Message: fmt.Sprintf("Recreation requested for %d instance(s) in GKE node pool %s/%s. The node pool's size is preserved.", total, state.ClusterName, state.NodePoolName),
+	})
+	return &action_kit_api.StartResult{Messages: &messages}, nil
 }
 
 // parseZonalMIGUrl extracts (zone, name) from a Compute Engine InstanceGroupManager URL like

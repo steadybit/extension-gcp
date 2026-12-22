@@ -5,7 +5,11 @@
 package extmig
 
 import (
+	compute "cloud.google.com/go/compute/apiv1"
 	"context"
+	"google.golang.org/api/option"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	"github.com/steadybit/action-kit/go/action_kit_api/v2"
@@ -96,4 +100,46 @@ func TestMigDelete_ListRunningInstances_UnsupportedScope(t *testing.T) {
 	})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "unsupported")
+}
+
+// gcpAnswering returns client options for a server that answers every request with the given body.
+func gcpAnswering(t *testing.T, body string) []option.ClientOption {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(body))
+	}))
+	t.Cleanup(server.Close)
+	return []option.ClientOption{option.WithEndpoint(server.URL), option.WithoutAuthentication()}
+}
+
+func TestMigDelete_Start_ReportsOperation(t *testing.T) {
+	tests := []struct {
+		name, scope, body, want, wantErr string
+	}{
+		{name: "zonal", scope: "zonal", body: `{"name":"op-1","status":"RUNNING"}`, want: `GCP runs it as operation "op-1" (status RUNNING).`},
+		{name: "regional", scope: "regional", body: `{"name":"op-1","status":"PENDING"}`, want: `GCP runs it as operation "op-1" (status PENDING).`},
+		{name: "failed", scope: "zonal", body: `{"name":"op-1","status":"DONE","error":{"errors":[{"code":"QUOTA","message":"exceeded"}]}}`, wantErr: "QUOTA: exceeded"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			options := gcpAnswering(t, tt.body)
+			a := &migDeleteInstancesAttack{
+				zonalClientProvider: func(ctx context.Context, _ string) (zonalMigApi, func(), error) {
+					c, err := compute.NewInstanceGroupManagersRESTClient(ctx, options...)
+					return c, func() {}, err
+				},
+				regionalClientProvider: func(ctx context.Context, _ string) (regionalMigApi, func(), error) {
+					c, err := compute.NewRegionInstanceGroupManagersRESTClient(ctx, options...)
+					return c, func() {}, err
+				},
+			}
+			result, err := a.Start(context.Background(), &MigDeleteInstancesState{ProjectID: "p", Scope: tt.scope, Location: "l", MigName: "mig", Instances: []string{"i-1"}})
+			if tt.wantErr != "" {
+				require.ErrorContains(t, err, tt.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			assert.Contains(t, (*result.Messages)[0].Message, tt.want)
+		})
+	}
 }

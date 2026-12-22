@@ -6,7 +6,9 @@ package extcloudsql
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/steadybit/action-kit/go/action_kit_api/v2"
 	"github.com/steadybit/action-kit/go/action_kit_sdk"
@@ -101,7 +103,7 @@ func (a *cloudSqlFailoverAttack) Start(ctx context.Context, state *CloudSqlFailo
 	if inst.Settings == nil {
 		return nil, extension_kit.ToError(fmt.Sprintf("Cloud SQL instance %s has no Settings — cannot compute failover context", state.InstanceName), nil)
 	}
-	_, err = svc.Instances.Failover(state.ProjectID, state.InstanceName, &sqladmin.InstancesFailoverRequest{
+	op, err := svc.Instances.Failover(state.ProjectID, state.InstanceName, &sqladmin.InstancesFailoverRequest{
 		FailoverContext: &sqladmin.FailoverContext{
 			Kind:            "sql#failoverContext",
 			SettingsVersion: inst.Settings.SettingsVersion,
@@ -110,10 +112,14 @@ func (a *cloudSqlFailoverAttack) Start(ctx context.Context, state *CloudSqlFailo
 	if err != nil {
 		return nil, extension_kit.ToError(fmt.Sprintf("Failed to trigger Cloud SQL failover for %s", state.InstanceName), err)
 	}
+	accepted, err := acceptedSqlOperation(op)
+	if err != nil {
+		return nil, extension_kit.ToError(fmt.Sprintf("Cloud SQL failover for %s failed", state.InstanceName), err)
+	}
 	return &action_kit_api.StartResult{
 		Messages: extutil.Ptr([]action_kit_api.Message{{
 			Level:   extutil.Ptr(action_kit_api.Info),
-			Message: fmt.Sprintf("Failover triggered for Cloud SQL instance %s", state.InstanceName),
+			Message: fmt.Sprintf("Failover triggered for Cloud SQL instance %s. %s", state.InstanceName, accepted),
 		}}),
 	}, nil
 }
@@ -124,4 +130,20 @@ func mustHave(attrs map[string][]string, key string) string {
 		return ""
 	}
 	return v[0]
+}
+
+// acceptedSqlOperation describes the operation Cloud SQL created for the request, or returns its error if it has
+// already failed.
+func acceptedSqlOperation(op *sqladmin.Operation) (string, error) {
+	if op == nil {
+		return utils.AcceptedOperation("", "", false), nil
+	}
+	if op.Error != nil && len(op.Error.Errors) > 0 {
+		parts := make([]string, 0, len(op.Error.Errors))
+		for _, e := range op.Error.Errors {
+			parts = append(parts, fmt.Sprintf("%s: %s", e.Code, e.Message))
+		}
+		return "", errors.New(strings.Join(parts, "; "))
+	}
+	return utils.AcceptedOperation(op.Name, op.Status, op.Status == "DONE"), nil
 }

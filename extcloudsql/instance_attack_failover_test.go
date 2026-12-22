@@ -6,6 +6,10 @@ package extcloudsql
 
 import (
 	"context"
+	"google.golang.org/api/option"
+	"google.golang.org/api/sqladmin/v1"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	"github.com/steadybit/action-kit/go/action_kit_api/v2"
@@ -20,9 +24,9 @@ func TestCloudSqlFailover_Prepare_Success(t *testing.T) {
 	req := extutil.JsonMangle(action_kit_api.PrepareActionRequestBody{
 		Target: extutil.Ptr(action_kit_api.Target{
 			Attributes: map[string][]string{
-				"gcp.project.id":                  {"proj-a"},
-				"gcp.cloudsql.instance.name":      {"primary"},
-				"gcp.cloudsql.availability-type":  {"REGIONAL"},
+				"gcp.project.id":                 {"proj-a"},
+				"gcp.cloudsql.instance.name":     {"primary"},
+				"gcp.cloudsql.availability-type": {"REGIONAL"},
 			},
 		}),
 	})
@@ -103,4 +107,33 @@ func TestMustHave(t *testing.T) {
 	assert.Equal(t, "value", mustHave(attrs, "present"))
 	assert.Equal(t, "", mustHave(attrs, "missing"))
 	assert.Equal(t, "", mustHave(attrs, "empty"))
+}
+
+// sqlAnswering returns an attack whose Cloud SQL API answers the failover with the given operation.
+func sqlAnswering(t *testing.T, operation string) cloudSqlFailoverAttack {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.Method == http.MethodGet {
+			_, _ = w.Write([]byte(`{"settings":{"settingsVersion":"7"}}`))
+			return
+		}
+		_, _ = w.Write([]byte(operation))
+	}))
+	t.Cleanup(server.Close)
+	return cloudSqlFailoverAttack{clientProvider: func(ctx context.Context, _ string) (*sqladmin.Service, error) {
+		return sqladmin.NewService(ctx, option.WithEndpoint(server.URL), option.WithoutAuthentication())
+	}}
+}
+
+func TestCloudSqlFailover_Start_ReportsOperation(t *testing.T) {
+	a := sqlAnswering(t, `{"name":"op-1","status":"PENDING"}`)
+	result, err := a.Start(context.Background(), &CloudSqlFailoverState{ProjectID: "p", InstanceName: "db"})
+	require.NoError(t, err)
+	assert.Equal(t, `Failover triggered for Cloud SQL instance db. GCP runs it as operation "op-1" (status PENDING).`, (*result.Messages)[0].Message)
+}
+
+func TestCloudSqlFailover_Start_AlreadyFailed(t *testing.T) {
+	a := sqlAnswering(t, `{"name":"op-1","status":"DONE","error":{"errors":[{"code":"INTERNAL","message":"no standby"}]}}`)
+	_, err := a.Start(context.Background(), &CloudSqlFailoverState{ProjectID: "p", InstanceName: "db"})
+	assert.ErrorContains(t, err, "INTERNAL: no standby")
 }
