@@ -1,10 +1,10 @@
 # Changelog
 
-## v1.1.0
+## v1.0.53
 
-- feat: the "Change virtual machine state", "Recreate MIG instances", "Recreate GKE node pool instances", "Trigger Cloud SQL failover" and "Trigger Memorystore for Redis failover" attacks name the GCP operation that runs the change, and report an error if the operation has already failed when GCP answers. They still don't wait for the operation
-- feat: the Cloud NAT attack reports the fault as active only once GCP has removed the NAT, and reports an error if the removal failed. On stop it waits up to 20 seconds for the restore; if the restore is still running in GCP by then, it reports an error so the agent retries the stop.
-- feat: to follow the change, a custom role for the Cloud NAT attack needs `compute.regionOperations.get`; see [Fine-grained permissions](https://github.com/steadybit/extension-gcp#fine-grained-permissions)
+- fix: the "Change virtual machine state", "Recreate MIG instances", "Recreate GKE node pool instances", "Trigger Cloud SQL failover" and "Trigger Memorystore for Redis failover" attacks name the GCP operation that runs the change, and report an error if the operation has already failed when GCP answers. They still don't wait for the operation
+- fix: the Cloud NAT attack reports the fault as active only once GCP has removed the NAT, and reports an error if the removal failed. On stop it waits up to 20 seconds for the restore; if the restore is still running in GCP by then, it reports an error so the agent retries the stop.
+- fix: to follow the change, a custom role for the Cloud NAT attack needs `compute.regionOperations.get`; see [Fine-grained permissions](https://github.com/steadybit/extension-gcp#fine-grained-permissions)
 
 ## v1.0.52
 
