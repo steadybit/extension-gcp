@@ -2,10 +2,11 @@
 
 ## v1.1.0
 
-- feat: the VM state and Cloud SQL failover attacks now end when GCP has completed the operation, and the managed instance group and GKE node pool attacks end when the recreated instances are running again and report an error if they aren't running again within 30 minutes. All of them report an error if the GCP operation failed, instead of reporting success as soon as GCP accepted the request. The step takes as long as GCP needs. If the step is stopped before that, a warning says so; the change can't be cancelled.
-- feat: "Trigger Cloud SQL failover" is now "Cloud SQL failover", because the attack no longer only triggers the failover but waits until GCP has completed it
+- feat: the VM state, Cloud SQL failover and Memorystore for Redis failover attacks now end when GCP has completed the operation, and the managed instance group and GKE node pool attacks end when the recreated instances are running again and report an error if they aren't running again within 30 minutes. All of them report an error if the GCP operation failed, instead of reporting success as soon as GCP accepted the request. The step takes as long as GCP needs. If the step is stopped before that, a warning says so; the change can't be cancelled.
+- feat: "Trigger Cloud SQL failover" is now "Cloud SQL failover" and "Trigger Memorystore for Redis failover" is now "Memorystore for Redis failover", because these attacks no longer only trigger the failover but wait until GCP has completed it
+- feat: the "Memorystore for Redis failover" attack reports the zones the primary moved between, and a warning if the primary is still in the same zone after the failover
 - feat: the Cloud NAT attack reports the fault as active only once GCP has removed the NAT, and reports an error if the removal failed. On stop it waits up to 20 seconds for the restore; if the restore is still running in GCP by then, it reports an error so the agent retries the stop.
-- feat: to follow the changes, a custom role needs `compute.zoneOperations.get` (VM, managed instance group, GKE node pool) and `compute.regionOperations.get` (regional managed instance group, Cloud NAT); see [Fine-grained permissions](https://github.com/steadybit/extension-gcp#fine-grained-permissions)
+- feat: to follow the changes, a custom role needs `compute.zoneOperations.get` (VM, managed instance group, GKE node pool), `compute.regionOperations.get` (regional managed instance group, Cloud NAT), and `redis.operations.get` and `redis.instances.get` (Memorystore for Redis failover); see [Fine-grained permissions](https://github.com/steadybit/extension-gcp#fine-grained-permissions)
 
 ## v1.0.52
 

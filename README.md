@@ -206,7 +206,7 @@ If you build a custom role, these are the exact permissions the extension calls:
 - MIG delete-instances: `compute.instanceGroupManagers.get` (to list the managed instances), `compute.instanceGroupManagers.update` (for recreateInstances; regional MIGs use the same permissions), `compute.zoneOperations.get` (`compute.regionOperations.get` for regional MIGs)
 - Cloud NAT disassociate: `compute.routers.get`, `compute.routers.patch`, `compute.regionOperations.get`
 - Cloud SQL failover: `cloudsql.instances.get`, `cloudsql.instances.failover`
-- Memorystore Redis failover: `redis.instances.failover`
+- Memorystore Redis failover: `redis.instances.get`, `redis.instances.failover`, `redis.operations.get`
 
 ### Suggested pre-defined roles
 
