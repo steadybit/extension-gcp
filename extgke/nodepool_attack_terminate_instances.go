@@ -6,13 +6,11 @@ package extgke
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"math"
 	"math/rand"
 	"sort"
 	"strings"
-	"time"
 
 	compute "cloud.google.com/go/compute/apiv1"
 	"cloud.google.com/go/compute/apiv1/computepb"
@@ -25,6 +23,7 @@ import (
 	extension_kit "github.com/steadybit/extension-kit"
 	"github.com/steadybit/extension-kit/extbuild"
 	"github.com/steadybit/extension-kit/extutil"
+	"google.golang.org/api/iterator"
 )
 
 // NodePoolTerminateInstancesState captures enough state to execute the recreate-instances attack.
@@ -42,55 +41,11 @@ type NodePoolTerminateInstancesState struct {
 	Percentage   int
 	// InstancesByMig maps "<zone>/<migName>" → list of full instance URLs selected for deletion.
 	InstancesByMig map[string][]string
-	// Recreations holds one operation per MIG that GCP started on Start; the step ends once the instances of all
-	// MIGs are running again.
-	Recreations []MigRecreation
-	// Finished is set once the successful outcome of the step was reported.
-	Finished bool
-	// ReadFailures counts the Status calls in a row in which reading an operation or the instances of a MIG failed,
-	// see utils.ToleratedReadFailure.
-	ReadFailures int
-	// StartedAt is when Start requested the recreation; the step reports an error if the recreated instances aren't
-	// running again within recreationTimeLimit.
-	StartedAt time.Time
-}
-
-// recreationTimeLimit bounds how long the step waits for the recreated instances to run again.
-var recreationTimeLimit = 30 * time.Minute
-
-// MigRecreation follows the recreation in one MIG of the node pool: first the RecreateInstances operation, whose
-// Done flag is set once GCP has finished it, then the recreated instances until they are running again.
-type MigRecreation struct {
-	Mig       string // "<zone>/<migName>"
-	Operation utils.ComputeOperation
-	// Failed is set once the failed operation was reported; the other MIGs are still followed.
-	Failed bool
-	// Recreated is set once the MIG has recreated the instances and they are running again.
-	Recreated bool
 }
 
 type migInstancesApi interface {
-	ListManagedInstances(ctx context.Context, req *computepb.ListManagedInstancesInstanceGroupManagersRequest, opts ...gax.CallOption) ([]*computepb.ManagedInstance, error)
-	RecreateInstances(ctx context.Context, req *computepb.RecreateInstancesInstanceGroupManagerRequest, opts ...gax.CallOption) (*computepb.Operation, error)
-	GetZoneOperation(ctx context.Context, req *computepb.GetZoneOperationRequest, opts ...gax.CallOption) (*computepb.Operation, error)
-}
-
-// migInstancesClient adapts the Compute Engine clients to migInstancesApi.
-type migInstancesClient struct {
-	*compute.InstanceGroupManagersClient
-	operations *compute.ZoneOperationsClient
-}
-
-func (c *migInstancesClient) ListManagedInstances(ctx context.Context, req *computepb.ListManagedInstancesInstanceGroupManagersRequest, opts ...gax.CallOption) ([]*computepb.ManagedInstance, error) {
-	return utils.AllManagedInstances(c.InstanceGroupManagersClient.ListManagedInstances(ctx, req, opts...))
-}
-
-func (c *migInstancesClient) RecreateInstances(ctx context.Context, req *computepb.RecreateInstancesInstanceGroupManagerRequest, opts ...gax.CallOption) (*computepb.Operation, error) {
-	return utils.OperationProto(c.InstanceGroupManagersClient.RecreateInstances(ctx, req, opts...))
-}
-
-func (c *migInstancesClient) GetZoneOperation(ctx context.Context, req *computepb.GetZoneOperationRequest, opts ...gax.CallOption) (*computepb.Operation, error) {
-	return c.operations.Get(ctx, req, opts...)
+	ListManagedInstances(ctx context.Context, req *computepb.ListManagedInstancesInstanceGroupManagersRequest, opts ...gax.CallOption) *compute.ManagedInstanceIterator
+	RecreateInstances(ctx context.Context, req *computepb.RecreateInstancesInstanceGroupManagerRequest, opts ...gax.CallOption) (*compute.Operation, error)
 }
 
 type nodePoolTerminateInstancesAttack struct {
@@ -99,10 +54,8 @@ type nodePoolTerminateInstancesAttack struct {
 }
 
 var _ action_kit_sdk.Action[NodePoolTerminateInstancesState] = (*nodePoolTerminateInstancesAttack)(nil)
-var _ action_kit_sdk.ActionWithStatus[NodePoolTerminateInstancesState] = (*nodePoolTerminateInstancesAttack)(nil)
-var _ action_kit_sdk.ActionWithStop[NodePoolTerminateInstancesState] = (*nodePoolTerminateInstancesAttack)(nil)
 
-func NewNodePoolTerminateInstancesAction() action_kit_sdk.ActionWithStop[NodePoolTerminateInstancesState] {
+func NewNodePoolTerminateInstancesAction() action_kit_sdk.Action[NodePoolTerminateInstancesState] {
 	return &nodePoolTerminateInstancesAttack{
 		migClientProvider: func(ctx context.Context, projectID string) (migInstancesApi, func(), error) {
 			access, err := utils.GetGcpAccess(projectID)
@@ -113,15 +66,7 @@ func NewNodePoolTerminateInstancesAction() action_kit_sdk.ActionWithStop[NodePoo
 			if err != nil {
 				return nil, nil, err
 			}
-			ops, err := compute.NewZoneOperationsRESTClient(ctx, access.ClientOptions...)
-			if err != nil {
-				_ = c.Close()
-				return nil, nil, err
-			}
-			return &migInstancesClient{InstanceGroupManagersClient: c, operations: ops}, func() {
-				_ = c.Close()
-				_ = ops.Close()
-			}, nil
+			return c, func() { _ = c.Close() }, nil
 		},
 		rng: rand.Perm,
 	}
@@ -150,7 +95,7 @@ func (a *nodePoolTerminateInstancesAttack) Describe() action_kit_api.ActionDescr
 		}),
 		Technology:  extutil.Ptr("GCP"),
 		Category:    extutil.Ptr("GKE"),
-		TimeControl: action_kit_api.TimeControlInternal,
+		TimeControl: action_kit_api.TimeControlInstantaneous,
 		Kind:        action_kit_api.Attack,
 		Parameters: []action_kit_api.ActionParameter{
 			{
@@ -174,8 +119,6 @@ func (a *nodePoolTerminateInstancesAttack) Describe() action_kit_api.ActionDescr
 				Required:     extutil.Ptr(false),
 			},
 		},
-		Status: extutil.Ptr(action_kit_api.MutatingEndpointReferenceWithCallInterval{CallInterval: extutil.Ptr("5s")}),
-		Stop:   extutil.Ptr(action_kit_api.MutatingEndpointReference{}),
 	}
 }
 
@@ -238,15 +181,19 @@ func (a *nodePoolTerminateInstancesAttack) Prepare(ctx context.Context, state *N
 			// Regional MIGs aren't supported by GKE for node pools, but skip unknown URL shapes defensively.
 			continue
 		}
-		managed, err := migClient.ListManagedInstances(ctx, &computepb.ListManagedInstancesInstanceGroupManagersRequest{
+		it := migClient.ListManagedInstances(ctx, &computepb.ListManagedInstancesInstanceGroupManagersRequest{
 			Project:              state.ProjectID,
 			Zone:                 zone,
 			InstanceGroupManager: name,
 		})
-		if err != nil {
-			return nil, extension_kit.ToError(fmt.Sprintf("Failed to list instances of MIG %s/%s", zone, name), err)
-		}
-		for _, mi := range managed {
+		for {
+			mi, err := it.Next()
+			if err == iterator.Done {
+				break
+			}
+			if err != nil {
+				return nil, extension_kit.ToError(fmt.Sprintf("Failed to list instances of MIG %s/%s", zone, name), err)
+			}
 			// Only target currently running instances; skip those already being created/deleted/repaired.
 			if mi.GetInstanceStatus() != "RUNNING" {
 				continue
@@ -306,19 +253,10 @@ func (a *nodePoolTerminateInstancesAttack) Start(ctx context.Context, state *Nod
 		return nil, extension_kit.ToError(fmt.Sprintf("Failed to create MIG client for project %s", state.ProjectID), err)
 	}
 	defer closer()
-	keys := make([]string, 0, len(state.InstancesByMig))
-	for key := range state.InstancesByMig {
-		keys = append(keys, key)
-	}
-	sort.Strings(keys)
-	state.Recreations = make([]MigRecreation, 0, len(keys))
-	state.StartedAt = time.Now()
-	// Operations GCP already finished in its response, by index in state.Recreations.
-	finished := make([]*computepb.Operation, len(keys))
-	for _, key := range keys {
-		urls := state.InstancesByMig[key]
+	total := 0
+	for key, urls := range state.InstancesByMig {
 		zone, name, _ := strings.Cut(key, "/")
-		op, err := client.RecreateInstances(ctx, &computepb.RecreateInstancesInstanceGroupManagerRequest{
+		_, err := client.RecreateInstances(ctx, &computepb.RecreateInstancesInstanceGroupManagerRequest{
 			Project:              state.ProjectID,
 			Zone:                 zone,
 			InstanceGroupManager: name,
@@ -329,253 +267,14 @@ func (a *nodePoolTerminateInstancesAttack) Start(ctx context.Context, state *Nod
 		if err != nil {
 			return nil, extension_kit.ToError(fmt.Sprintf("Failed to recreate instances in MIG %s/%s", zone, name), err)
 		}
-		state.Recreations = append(state.Recreations, MigRecreation{
-			Mig:       key,
-			Operation: utils.ComputeOperation{Name: op.GetName(), Project: state.ProjectID, Zone: zone},
-		})
-		if utils.ComputeOperationDone(op) {
-			finished[len(state.Recreations)-1] = op
-		}
-	}
-	for i, op := range finished {
-		if op == nil {
-			continue
-		}
-		if err := finishNodePoolOperation(state, &state.Recreations[i], op); err != nil {
-			return nil, err
-		}
-	}
-	return &action_kit_api.StartResult{Messages: nodePoolMessages(action_kit_api.Info,
-		fmt.Sprintf("Recreation of %d instance(s) in GKE node pool \"%s/%s\" requested; waiting for GCP to recreate them. The node pool's size is preserved.", countInstances(state), state.ClusterName, state.NodePoolName))}, nil
-}
-
-// Status follows the recreation in each MIG once per call: first the operation until GCP has finished it, then the
-// recreated instances until they are running again. The step ends once this holds for all MIGs.
-func (a *nodePoolTerminateInstancesAttack) Status(ctx context.Context, state *NodePoolTerminateInstancesState) (*action_kit_api.StatusResult, error) {
-	if state.Finished || len(followedRecreations(state)) == 0 {
-		return &action_kit_api.StatusResult{Completed: true}, nil
-	}
-	check, err := a.followRecreations(ctx, state, true)
-	if err != nil {
-		return nil, err
-	}
-	if !check.done() {
-		if err := recreationOverdue(state, check); err != nil {
-			return nil, err
-		}
-		return &action_kit_api.StatusResult{Completed: false}, nil
-	}
-	state.Finished = true
-	if anyFailed(state) {
-		// The failure was reported already.
-		return &action_kit_api.StatusResult{Completed: true}, nil
-	}
-	return &action_kit_api.StatusResult{Completed: true, Messages: nodePoolMessages(action_kit_api.Info, nodePoolOutcomeMessage(state))}, nil
-}
-
-// Stop doesn't undo anything: recreated nodes can't be brought back. It only reports what became of the recreations
-// that were still running when the step was stopped, including those in other MIGs when one of them failed.
-func (a *nodePoolTerminateInstancesAttack) Stop(ctx context.Context, state *NodePoolTerminateInstancesState) (*action_kit_api.StopResult, error) {
-	if state.Finished || len(followedRecreations(state)) == 0 {
-		return nil, nil
-	}
-	check, err := a.followRecreations(ctx, state, false)
-	if err != nil {
-		return nil, err
-	}
-	if !check.done() {
-		return &action_kit_api.StopResult{Messages: nodePoolMessages(action_kit_api.Warn,
-			fmt.Sprintf("Recreation of instances in GKE node pool \"%s/%s\" is still running in GCP%s. It can't be cancelled and continues after the step.", state.ClusterName, state.NodePoolName, check.describe()))}, nil
-	}
-	if anyFailed(state) {
-		// The failure was reported already, and the other MIGs are done.
-		return nil, nil
-	}
-	return &action_kit_api.StopResult{Messages: nodePoolMessages(action_kit_api.Info, nodePoolOutcomeMessage(state))}, nil
-}
-
-// recreationsCheck is what one round of reads found out about the recreations still followed.
-type recreationsCheck struct {
-	// unknown is set when a read failed and was tolerated: the recreations are then treated as still running.
-	unknown bool
-	// running lists the recreations whose operation GCP hasn't finished yet.
-	running []*MigRecreation
-	// recreating lists the instances still being recreated in MIGs whose operation is done.
-	recreating []utils.RecreatingInstance
-}
-
-func (c recreationsCheck) done() bool {
-	return !c.unknown && len(c.running) == 0 && len(c.recreating) == 0
-}
-
-// describe names the operations still running and the instances still being recreated for a message, if known.
-func (c recreationsCheck) describe() string {
-	if details := c.details(false); details != "" {
-		return " (" + details + ")"
-	}
-	return ""
-}
-
-// details lists what isn't done yet. With operationsStillRunning the operation part says so, for texts that
-// don't (the error of the time limit); the Stop warning already says "is still running in GCP".
-func (c recreationsCheck) details(operationsStillRunning bool) string {
-	details := make([]string, 0, 2)
-	if len(c.running) > 0 {
-		names := make([]string, 0, len(c.running))
-		for _, r := range c.running {
-			names = append(names, fmt.Sprintf("\"%s\"", r.Operation.Name))
-		}
-		operations := "operation " + strings.Join(names, ", ")
-		if operationsStillRunning {
-			operations += " still running"
-		}
-		details = append(details, operations)
-	}
-	if len(c.recreating) > 0 {
-		details = append(details, "still being recreated: "+utils.DescribeRecreatingInstances(c.recreating))
-	}
-	return strings.Join(details, "; ")
-}
-
-// followRecreations reads, with one client, for each recreation still followed its operation once (unless it is
-// already done) and then the instances of its MIG once. It returns the first newly failed operation as error, after
-// reading the other MIGs; a failure always takes precedence over a failed read, as the failed MIG is no longer
-// followed afterwards. With tolerateReads (in Status), a failed read is tolerated, see utils.ToleratedReadFailure;
-// otherwise (in Stop) it is returned as error, so the agent retries.
-func (a *nodePoolTerminateInstancesAttack) followRecreations(ctx context.Context, state *NodePoolTerminateInstancesState, tolerateReads bool) (recreationsCheck, error) {
-	var failure error
-	tolerate := func(err error) (recreationsCheck, error) {
-		if failure != nil {
-			return recreationsCheck{}, failure
-		}
-		if !tolerateReads {
-			return recreationsCheck{}, err
-		}
-		if err := utils.ToleratedReadFailure(&state.ReadFailures, err, nodePoolTarget(state)); err != nil {
-			return recreationsCheck{}, err
-		}
-		return recreationsCheck{unknown: true}, nil
-	}
-	client, closer, err := a.migClientProvider(ctx, state.ProjectID)
-	if err != nil {
-		return tolerate(extension_kit.ToError(fmt.Sprintf("Failed to create MIG client for project %s", state.ProjectID), err))
-	}
-	defer closer()
-
-	var check recreationsCheck
-	for _, r := range followedRecreations(state) {
-		if !r.Operation.Done {
-			op, err := client.GetZoneOperation(ctx, &computepb.GetZoneOperationRequest{
-				Project:   r.Operation.Project,
-				Zone:      r.Operation.Zone,
-				Operation: r.Operation.Name,
-			})
-			if err != nil {
-				return tolerate(extension_kit.ToError(fmt.Sprintf("Failed to check operation \"%s\" of MIG \"%s\" in GKE node pool \"%s/%s\"", r.Operation.Name, r.Mig, state.ClusterName, state.NodePoolName), err))
-			}
-			if !utils.ComputeOperationDone(op) {
-				check.running = append(check.running, r)
-				continue
-			}
-			if err := finishNodePoolOperation(state, r, op); err != nil {
-				if failure == nil {
-					failure = err
-				}
-				continue
-			}
-		}
-		zone, name, _ := strings.Cut(r.Mig, "/")
-		managed, err := client.ListManagedInstances(ctx, &computepb.ListManagedInstancesInstanceGroupManagersRequest{
-			Project:              state.ProjectID,
-			Zone:                 zone,
-			InstanceGroupManager: name,
-		})
-		if err != nil {
-			return tolerate(extension_kit.ToError(fmt.Sprintf("Failed to list the instances of MIG \"%s\" in GKE node pool \"%s/%s\"", r.Mig, state.ClusterName, state.NodePoolName), err))
-		}
-		if pending := utils.InstancesStillRecreating(managed, state.InstancesByMig[r.Mig]); len(pending) > 0 {
-			check.recreating = append(check.recreating, pending...)
-			continue
-		}
-		r.Recreated = true
-	}
-	state.ReadFailures = 0
-	if failure != nil {
-		return recreationsCheck{}, failure
-	}
-	return check, nil
-}
-
-// recreationOverdue returns an error if the recreation isn't done recreationTimeLimit after Start.
-func recreationOverdue(state *NodePoolTerminateInstancesState, check recreationsCheck) error {
-	if check.unknown || state.StartedAt.IsZero() || time.Since(state.StartedAt) < recreationTimeLimit {
-		return nil
-	}
-	return extension_kit.ToError(fmt.Sprintf("Recreation of %d instance(s) in GKE node pool \"%s/%s\" not done after %s", countInstances(state), state.ClusterName, state.NodePoolName, utils.DescribeDuration(recreationTimeLimit)),
-		errors.New(check.details(true)))
-}
-
-// followedRecreations returns the recreations that are neither failed nor done.
-func followedRecreations(state *NodePoolTerminateInstancesState) []*MigRecreation {
-	followed := make([]*MigRecreation, 0, len(state.Recreations))
-	for i := range state.Recreations {
-		if r := &state.Recreations[i]; !r.Failed && !r.Recreated {
-			followed = append(followed, r)
-		}
-	}
-	return followed
-}
-
-func anyFailed(state *NodePoolTerminateInstancesState) bool {
-	for _, r := range state.Recreations {
-		if r.Failed {
-			return true
-		}
-	}
-	return false
-}
-
-// finishNodePoolOperation marks the operation as done and returns its error, if GCP reported one; the MIG is then
-// no longer followed.
-func finishNodePoolOperation(state *NodePoolTerminateInstancesState, r *MigRecreation, op *computepb.Operation) error {
-	r.Operation.Done = true
-	if err := utils.ComputeOperationError(op); err != nil {
-		r.Failed = true
-		return extension_kit.ToError(fmt.Sprintf("Recreation of instances in MIG \"%s\" of GKE node pool \"%s/%s\" failed in GCP (operation \"%s\")", r.Mig, state.ClusterName, state.NodePoolName, r.Operation.Name), err)
-	}
-	return nil
-}
-
-func nodePoolTarget(state *NodePoolTerminateInstancesState) string {
-	return fmt.Sprintf("GKE node pool %s/%s/%s", state.ProjectID, state.ClusterName, state.NodePoolName)
-}
-
-func countInstances(state *NodePoolTerminateInstancesState) int {
-	total := 0
-	for _, urls := range state.InstancesByMig {
 		total += len(urls)
 	}
-	return total
-}
-
-// countRecreatedInstances counts the instances of the MIGs whose recreation GCP started and finished, which can be
-// fewer than selected when Start failed part-way.
-func countRecreatedInstances(state *NodePoolTerminateInstancesState) int {
-	total := 0
-	for _, r := range state.Recreations {
-		if r.Recreated {
-			total += len(state.InstancesByMig[r.Mig])
-		}
-	}
-	return total
-}
-
-func nodePoolOutcomeMessage(state *NodePoolTerminateInstancesState) string {
-	return fmt.Sprintf("GKE node pool \"%s/%s\" recreated %d instance(s).", state.ClusterName, state.NodePoolName, countRecreatedInstances(state))
-}
-
-func nodePoolMessages(level action_kit_api.MessageLevel, message string) *action_kit_api.Messages {
-	return extutil.Ptr(action_kit_api.Messages{{Level: extutil.Ptr(level), Message: message}})
+	return &action_kit_api.StartResult{
+		Messages: extutil.Ptr([]action_kit_api.Message{{
+			Level:   extutil.Ptr(action_kit_api.Info),
+			Message: fmt.Sprintf("Recreation requested for %d instance(s) in GKE node pool %s/%s. The node pool's size is preserved.", total, state.ClusterName, state.NodePoolName),
+		}}),
+	}, nil
 }
 
 // parseZonalMIGUrl extracts (zone, name) from a Compute Engine InstanceGroupManager URL like
