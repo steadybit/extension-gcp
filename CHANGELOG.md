@@ -1,6 +1,6 @@
 # Changelog
 
-## v1.1.0
+## Unreleased
 
 - feat: the "Change virtual machine state", "Recreate MIG instances", "Recreate GKE node pool instances", "Trigger Cloud SQL failover" and "Trigger Memorystore for Redis failover" attacks name the GCP operation that runs the change, and report an error if the operation has already failed when GCP answers. They still don't wait for the operation
 - feat: the Cloud NAT attack reports the fault as active only once GCP has removed the NAT, and reports an error if the removal failed. On stop it waits up to 20 seconds for the restore; if the restore is still running in GCP by then, it reports an error so the agent retries the stop.
