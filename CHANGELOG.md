@@ -1,10 +1,30 @@
 # Changelog
 
-## Unreleased
+## v1.1.0
 
 - feat: the "Change virtual machine state", "Recreate MIG instances", "Recreate GKE node pool instances", "Trigger Cloud SQL failover" and "Trigger Memorystore for Redis failover" attacks name the GCP operation that runs the change, and report an error if the operation has already failed when GCP answers. They still don't wait for the operation
 - feat: the Cloud NAT attack reports the fault as active only once GCP has removed the NAT, and reports an error if the removal failed. On stop it waits up to 20 seconds for the restore; if the restore is still running in GCP by then, it reports an error so the agent retries the stop.
 - feat: to follow the change, a custom role for the Cloud NAT attack needs `compute.regionOperations.get`; see [Fine-grained permissions](https://github.com/steadybit/extension-gcp#fine-grained-permissions)
+
+### Dependency updates
+
+- cloud.google.com/go/auth v0.24.1-0.20261001053825-dbc26066f70a → v0.24.7
+- github.com/googleapis/enterprise-certificate-proxy v0.3.25 → v0.3.26
+- github.com/steadybit/action-kit/go/action_kit_test v1.4.17 → v1.4.18
+- github.com/steadybit/discovery-kit/go/discovery_kit_api v1.8.0 → v1.9.0
+- go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc v0.71.0 → v0.72.0
+- golang.org/x/crypto v0.59.0 → v0.61.0
+- golang.org/x/net v0.63.0 → v0.65.0
+- golang.org/x/sys v0.50.0 → v0.51.0
+- golang.org/x/term v0.48.0 → v0.49.0
+- golang.org/x/text v0.44.0 → v0.45.0
+- google.golang.org/api v0.317.0 → v0.319.0
+- google.golang.org/genproto/googleapis/rpc v0.0.0-20261202194610-22e8acf14972 → v0.0.0-20261208174415-ec42e8b014cb
+- google.golang.org/grpc v1.85.0 → v1.86.0
+- k8s.io/api v0.37.2 → v0.37.3
+- k8s.io/apimachinery v0.37.2 → v0.37.3
+- k8s.io/client-go v0.37.2 → v0.37.3
+- k8s.io/streaming v0.37.2 → v0.37.3
 
 ## v1.0.52
 
