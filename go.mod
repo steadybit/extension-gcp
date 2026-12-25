@@ -22,7 +22,7 @@ require (
 require (
 	cloud.google.com/go/container v1.57.0
 	cloud.google.com/go/pubsub/v2 v2.10.0
-	cloud.google.com/go/redis v1.29.0
+	cloud.google.com/go/redis v1.30.0
 	cloud.google.com/go/run v1.26.0
 	cloud.google.com/go/spanner v1.96.2
 	github.com/KimMachineGun/automemlimit v1.0.2
