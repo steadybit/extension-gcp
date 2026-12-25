@@ -20,7 +20,7 @@ require (
 )
 
 require (
-	cloud.google.com/go/container v1.56.1
+	cloud.google.com/go/container v1.57.0
 	cloud.google.com/go/pubsub/v2 v2.9.0
 	cloud.google.com/go/redis v1.29.0
 	cloud.google.com/go/run v1.26.0

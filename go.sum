@@ -8,8 +8,8 @@ cloud.google.com/go/compute v1.76.0 h1:HzbR5tQe7V6h5pHkxvNTDcg3oDDdIIv/ujqQnN0VF
 cloud.google.com/go/compute v1.76.0/go.mod h1:en92IwNYzwh6YDRcBmiVwxRLE4bzo5BjnZRI0PQcwUI=
 cloud.google.com/go/compute/metadata v0.10.0 h1:pyKMUQSwchgkIBBJGdILqQbs/BNJXqwSA7Ej6LAvvtY=
 cloud.google.com/go/compute/metadata v0.10.0/go.mod h1:rGFHRrIif570kSibjFTMbt6/4/tzgJWFGI/HVol4GIk=
-cloud.google.com/go/container v1.56.1 h1:qhXiBO+eV5nX8Bkdwnp7173QtupzrZGi8YpBdi5K2BI=
-cloud.google.com/go/container v1.56.1/go.mod h1:TRic4llPJD8368zGAEUrasA0C0gc0J869W6W1XAeXkU=
+cloud.google.com/go/container v1.57.0 h1:lwjFrYkVCZ8k156u2ROVsXtT1jNPYDMYX6vP7TO+CQo=
+cloud.google.com/go/container v1.57.0/go.mod h1:RtbS4WomObkoGBFkK9jP7YVudtOEK6oqwNWlegRdCW0=
 cloud.google.com/go/iam v1.15.1 h1:i6EXLKyIi0Sh72p+5+Fz0PfnzB63bkneVpaBCGrjlWs=
 cloud.google.com/go/iam v1.15.1/go.mod h1:nDJ/rfCzLKyBUY1AeiSQwOAJg/AN7zZ2QmNzRTcK2jM=
 cloud.google.com/go/longrunning v1.5.0 h1:aGonu6LHQl38DyozLs2jxGieI4Ixk+7GTnmHVcHt8zA=
