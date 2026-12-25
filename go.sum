@@ -18,8 +18,8 @@ cloud.google.com/go/pubsub/v2 v2.9.0 h1:n0obETiU+DSIjNFBZx72sFaW9di18ZMgPN9SDYq7
 cloud.google.com/go/pubsub/v2 v2.9.0/go.mod h1:OaymNdZYwo89Xow5XC3unXn9VknMq/+AbLJO7dwRsdc=
 cloud.google.com/go/redis v1.29.0 h1:AoJGdFMQob09WpEzDl+k+RTsbe9Nnq3jkNBnXBBRV2I=
 cloud.google.com/go/redis v1.29.0/go.mod h1:JOH480besJ3ODjttjT18BhysgvbeEnhCAgJrpi4/5ys=
-cloud.google.com/go/run v1.25.0 h1:ddLJB4WUchBI9OtHly+MdwoRmOJuwQdbQ8hBrjr8T/c=
-cloud.google.com/go/run v1.25.0/go.mod h1:qcFpJvl+EzRKP8XNtVzkD80FdlrihiWZ2CchMNONa8E=
+cloud.google.com/go/run v1.26.0 h1:6Mp5FH9GETYyWYnz5XysZXlSx0QsUqfNPcBuFYOyors=
+cloud.google.com/go/run v1.26.0/go.mod h1:Inn57DcxKMroGGrRQzNJ65yH7Xs2TDO32m2tqLh8dOo=
 cloud.google.com/go/spanner v1.96.2 h1:cvrlbFmxR/b27SHyRWgwaF6WbtiNceFZo5zwIoZ66nQ=
 cloud.google.com/go/spanner v1.96.2/go.mod h1:VqMSp/YlTofUq1q6ekkXBAmhAs6X860YL0I8wo7i+k0=
 github.com/KimMachineGun/automemlimit v1.0.2 h1:DkORkhuzrwT2/b35xz8zLd7cJ6Hu2ESRGBY8HKUFIYk=
