@@ -9,6 +9,32 @@ entries:
           url: https://hub.steadybit.com
     apiVersion: v2
     appVersion: v1.1.1
+    created: "2026-12-28T15:54:48.682348535Z"
+    dependencies:
+    - name: extensionlib
+      repository: https://steadybit.github.io/helm-charts
+      version: ^1.7.0
+    description: Steadybit gcp extension Helm chart for Kubernetes.
+    digest: 85711a92da9bce5c1bd198ee2ab4f0472b775ecbdd5b736a57509a9b5aefd13c
+    home: https://www.steadybit.com/
+    icon: https://steadybit-website-assets.s3.amazonaws.com/logo-symbol-transparent.png
+    maintainers:
+    - email: daniel.reuter@steadybit.com
+      name: reuda
+    name: steadybit-extension-gcp
+    sources:
+    - https://github.com/steadybit/extension-gcp
+    urls:
+    - https://github.com/steadybit/extension-gcp/releases/download/steadybit-extension-gcp-1.2.30/steadybit-extension-gcp-1.2.30.tgz
+    version: 1.2.30
+  - annotations:
+      artifacthub.io/links: |-
+        - name: Steadybit website
+          url: https://www.steadybit.com
+        - name: Steadybit reliability hub
+          url: https://hub.steadybit.com
+    apiVersion: v2
+    appVersion: v1.1.1
     created: "2026-12-28T06:40:31.951806644Z"
     dependencies:
     - name: extensionlib
@@ -2390,4 +2416,4 @@ entries:
     urls:
     - https://github.com/steadybit/extension-gcp/releases/download/steadybit-extension-gcp-1.0.1/steadybit-extension-gcp-1.0.1.tgz
     version: 1.0.1
-generated: "2026-12-28T06:40:31.952034964Z"
+generated: "2026-12-28T15:54:48.682495345Z"
