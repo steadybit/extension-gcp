@@ -1,5 +1,22 @@
 # Changelog
 
+## v1.1.1
+
+### Dependency updates
+
+- cloud.google.com/go/container v1.56.1 → v1.57.0
+- cloud.google.com/go/pubsub/v2 v2.9.0 → v2.10.0
+- cloud.google.com/go/redis v1.29.0 → v1.30.0
+- cloud.google.com/go/run v1.25.0 → v1.26.0
+- github.com/cenkalti/backoff/v5 v5.0.3 (removed)
+- github.com/klauspost/compress v1.20.5 → v1.21.0
+- github.com/steadybit/action-kit/go/action_kit_test v1.4.18 → v1.4.19
+- github.com/steadybit/extension-kit v1.13.4 → v1.13.6
+- go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp v0.72.0 → v0.73.0
+- go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracegrpc v1.47.0 → v1.48.0
+- go.opentelemetry.io/proto/otlp v1.11.1 → v1.12.0
+- google.golang.org/genproto/googleapis/api v0.0.0-20261202194610-22e8acf14972 → v0.0.0-20261208174415-ec42e8b014cb
+
 ## v1.1.0
 
 - feat: the "Change virtual machine state", "Recreate MIG instances", "Recreate GKE node pool instances", "Trigger Cloud SQL failover" and "Trigger Memorystore for Redis failover" attacks name the GCP operation that runs the change, and report an error if the operation has already failed when GCP answers. They still don't wait for the operation
